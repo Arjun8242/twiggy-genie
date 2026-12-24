@@ -1,6 +1,6 @@
 # Build plan and handoff
 
-**Current state** — Milestone 1 (catalog foundation) is implemented, independently reviewed and corrected. Its full PostgreSQL 17.4 regression suite passes on Python 3.13.3 after the review changes. The original dataset remains unchanged, with audited conflicts documented in [EVALS.md](EVALS.md). Milestones 2–10 remain open. The original organizer brief is still missing. No deployed MCP or live-agent evaluation is claimed.
+**Current state** — The catalog foundation and identity/profile features are implemented and verified against disposable PostgreSQL 17.4 on Python 3.13.3. The original dataset remains unchanged. Milestones 3–10 remain open, and the original organizer brief is still missing. No deployed MCP or live-agent evaluation is claimed.
 
 ## Requirements verification
 
@@ -15,7 +15,7 @@ These numbers express implementation sequence. M1–M6 in [PRD](PRD.md) are comp
 | Done | Scope | Exit checks |
 |---|---|---|
 | [x] 1 | Catalog foundation. Bootstrap Python app, local Postgres, schema/migrations, repeatable original-v1 importer, useful constraints and fixture configuration. Protect credentials and generated private data with .gitignore, provide .env.example and root README; configure local database. | From empty disposable DB, migrate and seed twice. Verify 120 restaurants, 3,000 dishes, 25 per restaurant, 20 per city, 9 closed, 430 spice-zero dishes, unchanged source IDs and records, valid FK, spice 0–5 and duplicate-name preservation. Reject malformed and incorrect/incomplete v1 fixtures atomically, test direct database writes and force concurrent import lock contention. Verify upgrade from a seeded database, placeholders and exact commands. |
-| [ ] 2 | Authentication and profiles. Implement signup/login, saved profile and destination, isolated eval token issuance and token lifecycle. | All four diets, ₹500 default, city presets, two identical eval profiles create distinct owners and tokens. Missing/invalid/revoked/expired bearer fails. Profile access isolated, safely update revisions. No credentials in logs. |
+| [x] 2 | Authentication and profiles. Implement signup/login, saved profile and destination, isolated eval token issuance and token lifecycle. | All four diets, ₹500 default, city presets, two identical eval profiles create distinct owners and tokens. Missing/invalid/revoked/expired bearer fails. Profile access isolated, safely update revisions. No credentials in logs. |
 | [ ] 3 | MCP commerce foundation. Implement remote Streamable HTTP endpoint, search/menu/add/view via shared services. Verify original brief/interface and plan deployment target. | Real client connects, discovers tested typed schemas, independently adds D0005 and blocks D0010, cannot access another cart. Verify city, ETA, rating, diet/allergens, spice 0, budgets, idempotency, closed restaurants, same-dish filters and duplicate names. |
 | [ ] 4 | Cart edits, budgets, full checkout and fulfillment. Implement controller-independent commerce constraints, edit/version rules, preview, placement, track, cancel and persistent simulator. | All eight tools discovered and exercised using real MCP. Cover [regression matrix](EVALS.md#deterministic-and-real-mcp-regression-matrix), including concurrent profile/edit/closure/preview/placement, stale/expired/replayed approvals, ₹2,000/₹2,001 boundary, repeated first-stage requests, second challenge and lost-response recovery. Verify all five stages and terminal cancellation. |
 | [ ] 5 | Early remote qualification. Deploy backend with public HTTPS MCP and evaluation endpoint, using isolated hosted simulation DB. | External client obtains fresh bearer, discovers all tools and completes approval/track flow outside the app. Verify exact route, Authorization, transport session isolation, schema compatibility and server redaction. Capture evidence and hosting configuration. |
@@ -33,11 +33,13 @@ Start regression tests with the first implementation milestone. Use disposable d
 
 ## Handoff
 
-- Last completed milestone and evidence — milestone 1. Added a Python/FastAPI foundation, PostgreSQL catalog schema and SQLAlchemy models, Alembic revisions 0001_catalog and 0002_catalog_constraints, transactional repeatable JSON importer, fixture-path configuration, Compose database setup, environment template, Git ignore rules, README and regression tests. The five independent review findings were addressed through stricter v1 validation, new database constraints, a password placeholder, a controlled concurrency test and updated documentation.
-- Verified commands and results — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
+- Catalog foundation (milestone 1) — added a Python/FastAPI foundation, PostgreSQL catalog schema and SQLAlchemy models, Alembic revisions 0001_catalog and 0002_catalog_constraints, transactional repeatable JSON importer, fixture-path configuration, Compose database setup, environment template, Git ignore rules, README and regression tests. The five independent review findings were addressed through stricter v1 validation, new database constraints, a password placeholder, a controlled concurrency test and updated documentation.
+- Identity and profiles (milestone 2) — added accounts, profile revisions, username/password login, opaque bearer issuance and revocation, and the evaluation endpoint. See the verified evidence below.
+- Database configuration — the pytest fixture uses the same `DATABASE_URL` as the application and migrations. With it pointed at disposable PostgreSQL 17.4, `python -m pytest -q -rs` passed all 42 tests in 28.58 seconds. A targeted run without `DATABASE_URL` reported a setup error.
+- Catalog verification — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
 - Remaining infrastructure check — Docker Compose configuration validation passed; Docker Desktop's engine was unavailable, so container startup was not exercised. The same migration and test commands ran successfully with native PostgreSQL.
 - Open authority check — organizer brief missing. Reconcile before final public MCP contract qualification.
-- Next task — implementation milestone 2 (authentication and profiles), only when requested.
+- Next task — implementation milestone 3 (MCP commerce foundation), only when requested.
 
 ### Milestone 1 verified evidence
 
@@ -48,7 +50,7 @@ Start regression tests with the first implementation milestone. Use disposable d
 | python -m backend.app.catalog.importer (first run) | Inserted catalog: 120 restaurants, 3000 dishes. |
 | python -m backend.app.catalog.importer (second run) | Verified existing catalog: 120 restaurants, 3000 dishes. |
 | python -m alembic check | No new upgrade operations detected. |
-| python -m pytest -q (TEST_DATABASE_URL set, plugin autoload disabled) | 29 passed in 23.96 seconds after simplifying the importer. All PostgreSQL tests ran against isolated schemas in a fresh disposable database. |
+| python -m pytest -q (disposable PostgreSQL configured, plugin autoload disabled) | 29 passed in 23.96 seconds after simplifying the importer. All PostgreSQL tests ran against isolated schemas in a fresh disposable database. |
 | Counts and source fields | Exact original IDs and every catalog field compared; 25 dishes per restaurant, 20 restaurants per city, 9 closed, 430 spice-zero dishes and duplicate names preserved. |
 | Negative and recovery paths | Rejected incomplete and wrong-ID v1 fixtures, incorrect city/menu distributions, closure/spice-zero count mismatches, malformed input and conflicting catalog. Verified empty state after rejection, subsequent successful import, direct invalid inserts/updates and FK/rollback paths. |
 | Concurrency and migration | Observed a second real PostgreSQL import blocked by the first transaction, then exactly one insertion. Preserved seeded rows upgrading 0001 to 0002. Verified downgrade/upgrade and live availability preservation. |
@@ -68,13 +70,43 @@ The initial review reran the existing 18 tests successfully in 95.09 seconds and
 | Uncontrolled concurrency coverage | Hold the first importer after acquiring PostgreSQL table locks and observe the second importer waiting through pg_locks and pg_blocking_pids before releasing the first. Both operations complete with exactly one insertion. |
 | Documentation | Align configuration examples, catalog policies, current implementation status, test coverage and measured verification evidence. Docker Compose configuration validates. Container startup remains unverified because the Docker engine is unavailable. |
 
-**Walkthrough decision** — The importer validates both JSON files before writes and then acquires table locks inside a single transaction. When the catalog already exists, it compares IDs and source fields (except mutable is_open) instead of updating rows. This provides repeatable seeds without resetting simulator availability. An intentionally rejected dish insertion verified the restaurant rows rolled back as well. All service evaluations for authentication, MCP and ordering remain pending their own milestones.
+**Walkthrough decision** — The importer validates both JSON files before writes and then acquires table locks inside a single transaction. When the catalog already exists, it compares IDs and source fields (except mutable is_open) instead of updating rows. This provides repeatable seeds without resetting simulator availability. An intentionally rejected dish insertion verified the restaurant rows rolled back as well. Service evaluations for MCP and ordering remain pending their own milestones.
 
 **Importer simplification** — The review fixes originally passed 30 tests in 34.66 seconds. The optional synthetic import mode and its dedicated test were subsequently removed so every importer call validates the complete v1 dataset. The remaining partial-fixture rejection and recovery tests continue to cover this invariant. The full suite, both CLI seed runs and Alembic schema check passed again.
 
+### Milestone 2 verified evidence
+
+| Check | Result |
+|---|---|
+| Upgrade of a seeded PostgreSQL database | Applied 0003_identity after 0002_catalog_constraints. Alembic detected no schema changes pending and a second seed verified the existing 120 restaurants and 3,000 dishes. |
+| Full suite | python -m pytest -q ran against real disposable PostgreSQL with plugin autoload disabled. 42 tests passed in 52.87 seconds, including the catalog regressions and 13 identity cases. |
+| Account and token lifecycle | Signup, case-insensitive login, duplicate/invalid signup, invalid login, missing/malformed/expired/revoked bearers, logout of one session and independent login sessions. Verified Argon2id hashes, opaque token digests, 24-hour expiry, malformed Unicode password rejection and credential redaction in captured logs and validation responses. |
+| Evaluation profiles | Two identical eval requests produced different users and tokens. All four diets, all six city presets, omitted budget at ₹500 and explicit zero verified. Rejected invalid payloads without persisting accounts. Configured rate limit returned 429 without creating another user. |
+| Owner-only profile updates | Verified authenticated ownership even with another user's ID in the request, complete custom addresses, city preset resets, normalized allergens, no-op patches and concurrent updates retaining both changes with monotonic revisions. |
+| Local checks and scope | Ruff passed and git diff against the original dataset was empty. Remote MCP, checkout, live evaluation and Docker startup were outside this run. |
+
+**Walkthrough decision** — An eval token carries no profile data. The persisted session resolves to one owner, and the server uses that owner to select and lock a profile. The concurrent PATCH regression demonstrates that separate updates preserve both changes and advance the revision twice. Those revisions give later checkout code an authoritative way to detect stale previews.
+
+### Milestone 2 independent review follow-up
+
+On disposable PostgreSQL 17.4 with plugin autoload disabled, `python -m pytest -q -rs -p no:cacheprovider test/test_identity.py` passed **16 tests in 22.68 seconds**. `python -m alembic check` reported no schema drift. Ruff lint and formatting checks passed for the changed identity files, and `docker compose --env-file .env.example config --quiet` passed. This follow-up reran the identity suite. The earlier full-suite evidence is recorded above.
+
+| Finding | Fix and verification |
+|---|---|
+| PostgreSQL diagnostics exposed delivery labels on rejected writes | Return a generic 500 and log a fixed application event. Configure PostgreSQL to omit diagnostic row details, bound values and failing statement text. Forced signup and PATCH failures rolled back. The application captured no private inputs, and the PostgreSQL log recorded the constraint rejection without the synthetic address. |
+| Issuance limits were shared across callers | Apply rolling limits per client address and per normalized login account alongside the route ceilings. Separate test clients verified that one client reaching its limit did not block the other, while case variants of the same account shared the login cooldown. Rejected attempts did not create users or tokens. |
+| Database accepted noncanonical usernames and blank address labels | Revision 0004_identity_constraints enforces both invariants. Direct writes with an uppercase username or a Unicode whitespace-only label failed. A valid Kannada label round-tripped. An existing account, profile and bearer survived upgrade, downgrade and re-upgrade. |
+| Bearer rejected multiple ASCII spaces | Accept one or more spaces and keep rejecting tabs and duplicate Authorization headers. |
+| Validation errors were not actionable | Return allow-listed fields and codes, including supported allergy values for an unknown allergen. Request values and unknown field names remain redacted. |
+| The concurrent PATCH test did not prove database contention | Hold the profile row on a separate PostgreSQL connection and observe both API writers waiting through the PostgreSQL lock graph. After release, both changes persist and revisions advance from 1 to 2 and 3. |
+
+The limiter now checks all three limits in one pass. The 16 identity tests passed again on disposable PostgreSQL 17.4 in 9.24 seconds. A comparison with the previous implementation matched admission decisions and Retry-After values for 25,000 simulated requests.
+
+Shared ingress rate limits, eval-account retention and proxy logging policy remain deployment work. Configure the PostgreSQL error-log settings in the README on separately managed instances. The original brief still needs reconciliation before the public MCP schema is finalized.
+
 ## Next implementation task
 
-Read AGENTS.md and the five revised documents, inspect the catalog foundation and run the existing relevant checks. Implement milestone 2 only when requested, with a separate migration for identity/profile state and the authentication and isolation exit checks above. Retain the original catalog importer, policy defaults and fixture data. Leave MCP, agent, checkout and UI behavior for subsequent milestones.
+Read AGENTS.md and the revised documents. Implement milestone 3 only when requested. Reuse the shared bearer resolver for the remote MCP endpoint, then verify discovery, catalog tools and owner-isolated cart behavior with a real client. Keep checkout and fulfillment for milestone 4.
 
 ## Review process and evidence
 

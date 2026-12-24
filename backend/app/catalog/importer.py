@@ -18,11 +18,10 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.catalog.models import Dish, Restaurant
+from backend.app.catalog.vocabulary import Allergen, City
 from backend.app.config import dataset_path
 from backend.app.db import make_engine
 
-City = Literal["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"]
-Allergen = Literal["peanut", "tree_nut", "dairy", "soy", "gluten", "egg", "shellfish"]
 Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 Rating = Annotated[float, Field(ge=0, le=5, allow_inf_nan=False)]
 RestaurantId = Annotated[str, Field(pattern=r"^R[0-9]{3}$")]

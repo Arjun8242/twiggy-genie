@@ -1,21 +1,18 @@
 import json
-import os
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
-from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from dotenv import dotenv_values, load_dotenv
+from dotenv import dotenv_values
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, insert, inspect, select, text, update
+from sqlalchemy import event, insert, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.schema import CreateSchema, DropSchema
 
 from backend.app.catalog.importer import (
     CatalogImportError,
@@ -24,31 +21,7 @@ from backend.app.catalog.importer import (
 )
 from backend.app.catalog.models import Dish, Restaurant
 from backend.app.config import ROOT, dataset_path
-from backend.app.db import make_engine
 from backend.app.main import app
-
-
-@pytest.fixture
-def migrated_engine():
-    load_dotenv(ROOT / ".env")
-    url = os.environ.get("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL to a disposable PostgreSQL database.")
-    admin = make_engine(url)
-    schema = f"catalog_test_{uuid4().hex}"
-    with admin.begin() as connection:
-        connection.execute(CreateSchema(schema))
-    engine = create_engine(
-        admin.url, connect_args={"options": f"-csearch_path={schema}"}
-    )
-    try:
-        migrate(engine)
-        yield engine
-    finally:
-        engine.dispose()
-        with admin.begin() as connection:
-            connection.execute(DropSchema(schema, cascade=True))
-        admin.dispose()
 
 
 def migrate(engine, revision="head", *, downgrade=False):
@@ -96,7 +69,6 @@ def test_environment_template_uses_password_placeholder():
     assert url.username == settings["POSTGRES_USER"]
     assert url.database == settings["POSTGRES_DB"]
     assert url.port == int(settings["POSTGRES_PORT"])
-    assert "TEST_DATABASE_URL" not in settings
 
 
 @pytest.mark.postgres

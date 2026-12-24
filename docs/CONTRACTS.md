@@ -18,6 +18,14 @@ Accept diet values veg, jain, eggetarian and nonveg. Accept omitted budget as �
 
 Project defaults for identity: securely generated opaque tokens stored as hashes, 24-hour token lifetime, explicit revocation on logout, and password hashing with Argon2id through an established library. Restrict eval accounts to simulated commerce. Apply configurable abuse throttling with a healthy allowance for automated evaluations. Token issuance always creates a distinct account. Define eval-account retention with deployment configuration, retaining isolated evaluation evidence for reporting before cleanup. No model-facing token minting, profile writes or bearer token access.
 
+### Milestone 2 HTTP identity
+
+Signup accepts the profile payload with username and password and returns 201 with the same token envelope as login and evaluation issuance. Usernames are case-insensitive (3–64 ASCII characters, letters/digits plus underscore, period or hyphen, beginning with an alphanumeric character), with 15–128 character signup passwords. PostgreSQL enforces canonical lowercase usernames. Unavailable usernames return 409, failed login and invalid or missing bearers return 401, and invalid request fields return a redacted 422. The 422 response includes allow-listed field names and error codes. An unknown allergen also returns its supported values. The API sends Cache-Control no-store. Logout revokes the presented token and returns 204. Bearer authorization accepts one or more ASCII spaces between the scheme and token.
+
+An optional address object contains label, lat and lng. On account creation omission or null selects the city preset. PATCH accepts only city, diet, allergens, budget and address. Sending a new city without address or setting address to null selects the corresponding preset. Explicit null for other fields fails validation. The server derives user_id solely from the bearer, serializes updates on the caller's profile row and increments revision on material changes, including destination. Concurrent edits to different fields preserve both changes. Checkout and active-cart invalidation will use the profile revision when those records are implemented.
+
+Milestone 2 validates bearers on the HTTP routes and provides the shared resolver for the future MCP adapter. Eval users have no signup credentials or privileged role. Each issuance route has a rolling one-minute aggregate limit and a client-address limit within the process. Login also limits attempts per normalized username across client addresses. A limited request returns 429 and Retry-After without creating a user or token. Application database failures return a generic 500 and record a fixed log message. PostgreSQL deployment logging must exclude row details, bound values and failing statement text. Shared ingress throttling and account retention remain deployment configuration.
+
 ## Proposed tool surface
 
 | Tool | Inputs | Successful result |

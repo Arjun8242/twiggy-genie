@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation contains the milestone 1 catalog foundation. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
+Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation includes the catalog foundation and authentication and profiles. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
 
 ## Local setup
 
@@ -49,25 +49,72 @@ The restaurant and dish tables use original string IDs and a foreign key from ea
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ~~~
 
-GET /health returns process liveness; it does not imply database readiness. Authentication, ordering APIs, MCP, model integration and UI are planned for subsequent milestones.
+GET /health reports process liveness. Set DATABASE_URL and migrate before starting the app. Ordering tools, remote MCP, the model and UI are planned for later milestones.
+
+## Authentication and profiles
+
+| Request | Input and result |
+|---|---|
+| POST /api/auth/signup | JSON with username, password and profile fields. Creates the account and returns a bearer token with status 201. |
+| POST /api/auth/login | JSON with username and password. Returns a new bearer token. |
+| POST /api/auth/logout | Authorization bearer header. Revokes that session and returns 204. |
+| POST /api/eval/token | JSON with city, diet and allergens, plus optional budget and address. Each successful request creates an independent simulated user and returns a token. |
+| GET /api/profile | Authorization bearer header. Returns the caller's user ID, city, diet, allergies, budget, address and revision. |
+| PATCH /api/profile | Authorization bearer header and any editable profile fields. Returns the updated profile. |
+
+The signup fields are the eval profile fields plus a case-insensitive username of 3–64 ASCII letters, digits, underscores, periods or hyphens, beginning with a letter or digit, and a password of 15–128 characters. Store usernames normalized to lowercase. Passwords use Argon2id and the database stores only bearer digests. Each token expires after 24 hours and logout revokes that token. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+
+In PowerShell, request a simulation token and use it without printing the token.
+
+~~~powershell
+$baseUrl = 'http://127.0.0.1:8000'
+$payload = @{ city = 'Bengaluru'; diet = 'veg'; allergens = @('peanut') } | ConvertTo-Json
+$evalSession = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/eval/token" -ContentType 'application/json' -Body $payload
+$headers = @{ Authorization = "Bearer $($evalSession.token)" }
+Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile" -Headers $headers
+Invoke-RestMethod -Method Patch -Uri "$baseUrl/api/profile" -Headers $headers -ContentType 'application/json' -Body '{"budget":400}'
+Invoke-RestMethod -Method Post -Uri "$baseUrl/api/auth/logout" -Headers $headers | Out-Null
+~~~
+
+The budget defaults to ₹500 when omitted. Address is an optional object with label, lat and lng. Omission on creation selects the city preset. On PATCH, send address as null to reset to the preset, or supply the complete object to set a custom destination. Changing city without an address selects the new preset. No-op patches keep the revision. Supported diets, cities and allergens are in [Contracts](docs/CONTRACTS.md).
+
+Issuance limits use a rolling minute. Configure overrides as positive integers.
+
+| Route | Process ceiling | Per client address |
+|---|---|---|
+| Signup | 30 via `TWIGGY_SIGNUP_REQUESTS_PER_MINUTE` | 10 via `TWIGGY_SIGNUP_REQUESTS_PER_CLIENT_PER_MINUTE` |
+| Login | 60 via `TWIGGY_LOGIN_REQUESTS_PER_MINUTE` | 20 via `TWIGGY_LOGIN_REQUESTS_PER_CLIENT_PER_MINUTE` |
+| Eval token | 120 via `TWIGGY_EVAL_REQUESTS_PER_MINUTE` | 60 via `TWIGGY_EVAL_REQUESTS_PER_CLIENT_PER_MINUTE` |
+
+Login also limits each normalized username to 8 attempts per minute across client addresses. Override with `TWIGGY_LOGIN_REQUESTS_PER_ACCOUNT_PER_MINUTE`. Behind a proxy, configure Uvicorn to accept forwarded client addresses only from the designated proxy. Shared ingress limits and eval-account retention are deployment work.
+
+Use the PostgreSQL error-log settings below for native or hosted deployments. The Compose service already sets them. Keep passwords, bearer tokens and private address data out of logs and transcripts.
+
+| PostgreSQL setting | Value |
+|---|---|
+| `log_error_verbosity` | `terse` |
+| `log_parameter_max_length_on_error` | `0` |
+| `log_min_error_statement` | `panic` |
+
+Revision `0004_identity_constraints` validates existing usernames and delivery labels. If the upgrade rejects preexisting rows, resolve their invalid values before retrying.
 
 ## Run tests
 
-Use a disposable PostgreSQL database, separate from development or hosted state. If using Compose, create it once with the configured role.
+The app, migrations, and tests all read `DATABASE_URL` from the environment or the root `.env`. Point it at a disposable PostgreSQL database when running tests. If using Compose, create the database once with the configured role.
 
 ~~~powershell
 docker compose exec postgres createdb -U postgres twiggy_test
-$env:TEST_DATABASE_URL = 'postgresql+psycopg://postgres:replace-with-local-password@127.0.0.1:5433/twiggy_test'
+$env:DATABASE_URL = 'postgresql+psycopg://postgres:replace-with-local-password@127.0.0.1:5433/twiggy_test'
 .\.venv\Scripts\python.exe -m pytest -q
 ~~~
 
-Replace the password placeholder with the URL-encoded password from .env. Adjust the role or port in the commands if you customized them. Tests create fresh unique schemas, use Alembic migrations and remove only those schemas when finished. If TEST_DATABASE_URL is absent, PostgreSQL tests are skipped. For milestone acceptance, the database-backed tests must run.
+Replace the password placeholder with the URL-encoded password from `.env`. Adjust the role or port if you customized them. Tests create fresh unique schemas, apply Alembic migrations, and remove those schemas when finished. Missing database configuration appears as a pytest setup error. If you set `$env:DATABASE_URL` in PowerShell for the test run, that value takes precedence over `.env` in that session.
 
 The acceptance suite verifies the original catalog field values and IDs, expected counts, city/menu distribution, closed restaurants, spice 0 and repeated names. It also covers rejected incomplete and incorrect fixtures, repeat/no-op seeding, observed PostgreSQL lock contention between two imports, direct invalid inserts and updates, database rollback, mutable availability, migration reversal, upgrading a seeded database, and the environment template placeholder.
 
 ## Native disposable verification (Windows)
 
-The following is the alternative database setup used for milestone 1. It creates a dedicated local cluster in the ignored project temporary directory. Use this one-time initialization on a new directory. The instance listens only on local loopback at port 55437. The trust authentication setting is for this disposable test cluster only.
+The following is the alternative database setup used for milestones 1 and 2. It creates a dedicated local cluster in the ignored project temporary directory. Use this one-time initialization on a new directory. The instance listens only on local loopback at port 55437. The trust authentication setting is for this disposable test cluster only.
 
 ~~~powershell
 $pgBin = 'C:/Program Files/PostgreSQL/17/bin'
@@ -75,13 +122,12 @@ New-Item -ItemType Directory -Force -Path .tmp | Out-Null
 $pgDir = Join-Path (Get-Location) '.tmp/catalog-pg17'
 $pgLog = Join-Path (Get-Location) '.tmp/catalog-pg17.log'
 & "$pgBin/initdb.exe" -D $pgDir -U twiggy_test -A trust --encoding=UTF8 --locale=C
-& "$pgBin/pg_ctl.exe" -D $pgDir -l $pgLog -o '-p 55437 -h 127.0.0.1' -w start
+& "$pgBin/pg_ctl.exe" -D $pgDir -l $pgLog -o '-p 55437 -h 127.0.0.1 -c log_error_verbosity=terse -c log_parameter_max_length_on_error=0 -c log_min_error_statement=panic' -w start
 & "$pgBin/createdb.exe" -h 127.0.0.1 -p 55437 -U twiggy_test twiggy_catalog_test
 $env:DATABASE_URL = 'postgresql+psycopg://twiggy_test@127.0.0.1:55437/twiggy_catalog_test'
-$env:TEST_DATABASE_URL = $env:DATABASE_URL
 ~~~
 
-Run the migration, two seed commands and tests from the preceding sections against this disposable database. When finished, stop the instance.
+With this `DATABASE_URL` set, run the migration and seed commands if needed and run `.\.venv\Scripts\python.exe -m pytest -q`. When finished, stop the instance.
 
 ~~~powershell
 & "$pgBin/pg_ctl.exe" -D $pgDir -m fast -w stop
@@ -107,3 +153,8 @@ The original dataset README and source data are unchanged. The verified dependen
 | Compose configuration | Validated; engine unavailable for container startup |
 
 The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Live MCP tests, ordering guardrails and original-intent evaluations belong to later milestones.
+
+
+### Milestone 2 verification
+
+On disposable PostgreSQL 17.4, the database upgraded from the seeded catalog revision to 0003_identity. Alembic found no schema drift and a repeat seed verified the existing catalog. The full suite passed **42 tests**, including independent eval users, password and bearer lifecycle, all diet/city presets, profile ownership, concurrent revisions, and validation/log redaction. See [PLAN.md](docs/PLAN.md#milestone-2-verified-evidence).

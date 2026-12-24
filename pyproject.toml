@@ -8,6 +8,7 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "alembic==1.14.1",
+    "argon2-cffi==25.1.0",
     "fastapi==0.115.6",
     "psycopg[binary]==3.3.8",
     "pydantic==2.13.5",
