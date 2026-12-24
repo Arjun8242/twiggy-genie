@@ -152,17 +152,14 @@ def _validate_v1_catalog(restaurants: list[dict], dishes: list[dict]) -> None:
         raise CatalogImportError("v1 catalog requires 430 spice-zero dishes.")
 
 
-def import_catalog(
-    engine: Engine, fixture_dir: Path, *, synthetic: bool = False
-) -> ImportResult:
-    """Import v1 atomically; synthetic fixtures require explicit test selection."""
+def import_catalog(engine: Engine, fixture_dir: Path) -> ImportResult:
+    """Validate and import the complete v1 catalog atomically."""
     restaurants = _read_records(fixture_dir / "restaurants.json", RestaurantRecord)
     dishes = _read_records(fixture_dir / "dishes.json", DishRecord)
     restaurant_ids = {row["id"] for row in restaurants}
     if any(row["restaurant_id"] not in restaurant_ids for row in dishes):
         raise CatalogImportError("dishes.json: unknown restaurant reference.")
-    if not synthetic:
-        _validate_v1_catalog(restaurants, dishes)
+    _validate_v1_catalog(restaurants, dishes)
 
     with engine.begin() as connection:
         # Serialize catalog imports and prevent concurrent catalog writes while

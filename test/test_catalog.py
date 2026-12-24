@@ -217,24 +217,6 @@ def test_v1_import_rejects_incomplete_or_incorrect_catalog(
 
 
 @pytest.mark.postgres
-def test_synthetic_fixture_requires_explicit_selection(migrated_engine, tmp_path):
-    restaurants, dishes = original_records()
-    restaurant = restaurants[0]
-    dish = next(row for row in dishes if row["restaurant_id"] == restaurant["id"])
-    write_fixture(tmp_path, [restaurant], [dish])
-
-    with pytest.raises(CatalogImportError):
-        import_catalog(migrated_engine, tmp_path)
-    assert catalog_rows(migrated_engine) == ([], [])
-    assert import_catalog(migrated_engine, tmp_path, synthetic=True) == ImportResult(
-        1, 1, True
-    )
-    assert import_catalog(migrated_engine, tmp_path, synthetic=True) == ImportResult(
-        1, 1, False
-    )
-
-
-@pytest.mark.postgres
 def test_conflicting_source_is_rejected_without_changes(migrated_engine, tmp_path):
     import_catalog(migrated_engine, dataset_path())
     before = catalog_rows(migrated_engine)

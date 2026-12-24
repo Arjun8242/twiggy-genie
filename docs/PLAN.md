@@ -48,9 +48,9 @@ Start regression tests with the first implementation milestone. Use disposable d
 | python -m backend.app.catalog.importer (first run) | Inserted catalog: 120 restaurants, 3000 dishes. |
 | python -m backend.app.catalog.importer (second run) | Verified existing catalog: 120 restaurants, 3000 dishes. |
 | python -m alembic check | No new upgrade operations detected. |
-| python -m pytest -q (TEST_DATABASE_URL set, plugin autoload disabled) | 30 passed in 34.66 seconds after review fixes. All PostgreSQL tests ran against isolated schemas in a fresh disposable database. |
+| python -m pytest -q (TEST_DATABASE_URL set, plugin autoload disabled) | 29 passed in 23.96 seconds after simplifying the importer. All PostgreSQL tests ran against isolated schemas in a fresh disposable database. |
 | Counts and source fields | Exact original IDs and every catalog field compared; 25 dishes per restaurant, 20 restaurants per city, 9 closed, 430 spice-zero dishes and duplicate names preserved. |
-| Negative and recovery paths | Rejected incomplete and wrong-ID v1 fixtures, incorrect city/menu distributions, closure/spice-zero count mismatches, malformed input and conflicting catalog. Verified empty state after rejection, subsequent successful import, explicit synthetic fixture selection, direct invalid inserts/updates and FK/rollback paths. |
+| Negative and recovery paths | Rejected incomplete and wrong-ID v1 fixtures, incorrect city/menu distributions, closure/spice-zero count mismatches, malformed input and conflicting catalog. Verified empty state after rejection, subsequent successful import, direct invalid inserts/updates and FK/rollback paths. |
 | Concurrency and migration | Observed a second real PostgreSQL import blocked by the first transaction, then exactly one insertion. Preserved seeded rows upgrading 0001 to 0002. Verified downgrade/upgrade and live availability preservation. |
 | ruff check backend test | Passed after import sorting and formatting. |
 | docker compose --env-file .env.example config --quiet | Passed; engine startup was unavailable. |
@@ -62,13 +62,15 @@ The initial review reran the existing 18 tests successfully in 95.09 seconds and
 
 | Finding | Correction and verified evidence |
 |---|---|
-| Incomplete or incorrect v1 catalog | Validate the expected ID sets, city/menu distribution, closure and spice-zero counts before opening the write transaction. Regression cases reject the modified fixtures and preserve empty tables. A complete v1 seed succeeds afterwards. Explicit synthetic fixtures remain available through the Python test path. |
+| Incomplete or incorrect v1 catalog | Validate the expected ID sets, city/menu distribution, closure and spice-zero counts before opening the write transaction. Regression cases reject the modified fixtures and preserve empty tables. A complete v1 seed succeeds afterwards. All import entry points require the complete v1 catalog. |
 | Database integrity | Revision 0002 adds checks for ID formats, supported cities, nonblank names/cuisines, opening hours and unique allergens. Real database inserts and updates fail with the expected constraint names and leave valid rows intact. A previously seeded 0001 database upgrades without losing records. |
 | Credential-like template values | Replace the literal value with an explicit password placeholder and verify its consistency with the database URL. Local .env is ignored. |
 | Uncontrolled concurrency coverage | Hold the first importer after acquiring PostgreSQL table locks and observe the second importer waiting through pg_locks and pg_blocking_pids before releasing the first. Both operations complete with exactly one insertion. |
 | Documentation | Align configuration examples, catalog policies, current implementation status, test coverage and measured verification evidence. Docker Compose configuration validates. Container startup remains unverified because the Docker engine is unavailable. |
 
 **Walkthrough decision** — The importer validates both JSON files before writes and then acquires table locks inside a single transaction. When the catalog already exists, it compares IDs and source fields (except mutable is_open) instead of updating rows. This provides repeatable seeds without resetting simulator availability. An intentionally rejected dish insertion verified the restaurant rows rolled back as well. All service evaluations for authentication, MCP and ordering remain pending their own milestones.
+
+**Importer simplification** — The review fixes originally passed 30 tests in 34.66 seconds. The optional synthetic import mode and its dedicated test were subsequently removed so every importer call validates the complete v1 dataset. The remaining partial-fixture rejection and recovery tests continue to cover this invariant. The full suite, both CLI seed runs and Alembic schema check passed again.
 
 ## Next implementation task
 

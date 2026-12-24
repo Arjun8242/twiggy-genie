@@ -39,7 +39,7 @@ The importer reads restaurants.json and dishes.json from data/twiggy_genie_v1/ b
 
 The first import validates both files, including the exact v1 restaurant and dish ID sets, 20 restaurants per city, 25 dishes per restaurant, 9 initially closed restaurants and 430 spice-zero dishes, then inserts the restaurants and dishes in one PostgreSQL transaction. These checks also apply to configured fixture directories and repeat imports. An import against a populated catalog verifies its IDs and immutable fields. Identical data is a no-op and conflicting/partial existing data is rejected. The current is_open flag is mutable simulation state and is intentionally preserved on reseed. Both validation errors and database insert errors leave no partially seeded catalog. Concurrent import calls serialize on catalog tables.
 
-For controlled tests, Python callers can explicitly use `import_catalog(engine, fixture_dir, synthetic=True)` with a synthetic catalog in a disposable database. Record validation, foreign keys, database constraints and transactional behavior apply to this path as well. The CLI always validates the complete v1 catalog.
+The CLI and Python importer both require a complete v1 catalog. Tests can use disposable schemas and temporary copies of the original fixture.
 
 The restaurant and dish tables use original string IDs and a foreign key from each dish to its restaurant. The database constrains ID format, supported cities, nonblank names and cuisines, opening-hour format, price, preparation time, dietary classification, Jain compatibility, rating, coordinates, price band, spice range and the allergen vocabulary. Allergen arrays must contain unique allowed values. Prices are integer rupees; ratings/coordinates use double precision. Duplicate dish names remain separate rows, spice level 0 is valid, and descriptions are stored as literal data. Only JSON catalog files are imported; original CSV and intents files remain unchanged. Revision `0002_catalog_constraints` upgrades existing `0001_catalog` databases in place. If preexisting catalog rows violate the new constraints, the migration fails atomically so they can be investigated before retrying.
 
@@ -63,7 +63,7 @@ $env:TEST_DATABASE_URL = 'postgresql+psycopg://postgres:replace-with-local-passw
 
 Replace the password placeholder with the URL-encoded password from .env. Adjust the role or port in the commands if you customized them. Tests create fresh unique schemas, use Alembic migrations and remove only those schemas when finished. If TEST_DATABASE_URL is absent, PostgreSQL tests are skipped. For milestone acceptance, the database-backed tests must run.
 
-The acceptance suite verifies the original catalog field values and IDs, expected counts, city/menu distribution, closed restaurants, spice 0 and repeated names. It also covers rejected incomplete and incorrect fixtures, explicitly selected synthetic fixtures, repeat/no-op seeding, observed PostgreSQL lock contention between two imports, direct invalid inserts and updates, database rollback, mutable availability, migration reversal, upgrading a seeded database, and the environment template placeholder.
+The acceptance suite verifies the original catalog field values and IDs, expected counts, city/menu distribution, closed restaurants, spice 0 and repeated names. It also covers rejected incomplete and incorrect fixtures, repeat/no-op seeding, observed PostgreSQL lock contention between two imports, direct invalid inserts and updates, database rollback, mutable availability, migration reversal, upgrading a seeded database, and the environment template placeholder.
 
 ## Native disposable verification (Windows)
 
@@ -97,10 +97,10 @@ The original dataset README and source data are unchanged. The verified dependen
 | First seed | Inserted 120 restaurants, 3,000 dishes |
 | Repeat seed | Verified 120 restaurants, 3,000 dishes without writes |
 | Schema check | No new upgrade operations detected |
-| Test suite | 30 passed in 34.66s after the Milestone 1 review fixes |
+| Test suite | 29 passed in 23.96s after simplifying the importer |
 | Counts and IDs | Exact source records; 25 dishes per restaurant, 20 restaurants per city, 9 closed, 430 spice-zero dishes |
 | Rollback and constraints | Passed malformed-input, incomplete/incorrect v1 rejection, direct insert/update rejection, FK and post-insert rollback tests |
-| Repeated and concurrent imports | Passed, including observed lock contention, explicit synthetic fixtures and live availability preservation |
+| Repeated and concurrent imports | Passed, including observed lock contention and live availability preservation |
 | Upgrade compatibility | Existing seeded revision 0001 catalog preserved when applying revision 0002 |
 | Environment template | Verified password placeholder, matching URL settings and ignored local .env |
 | Source integrity | All six SHA-256 hashes unchanged |

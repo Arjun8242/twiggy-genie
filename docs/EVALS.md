@@ -87,7 +87,7 @@ Test all eight in a relevant user's city and at least one unseen synthetic instr
 
 | Area | Cases and assertions |
 |---|---|
-| Import | Empty DB migration; seed twice; originals, counts, city counts, IDs and FK integrity; spice 0; duplicate names; malformed row rollback; reject incomplete or incorrect v1 catalog before writes; recover with the original fixture; synthetic fixtures require explicit selection; direct invalid inserts/updates rejected; concurrent import lock wait observed; upgrade from seeded revision 0001; live state not reset by repeat identical seed. |
+| Import | Empty DB migration; seed twice; originals, counts, city counts, IDs and FK integrity; spice 0; duplicate names; malformed row rollback; all imports require the complete v1 catalog; reject incomplete or incorrect v1 catalog before writes; recover with the original fixture; direct invalid inserts/updates rejected; concurrent import lock wait observed; upgrade from seeded revision 0001; live state not reset by repeat identical seed. |
 | Identity | Two identical profiles create independent users/tokens/carts. All four diets supported. Missing/invalid/expired/revoked tokens fail. Session ID/token switching or reconnect cannot cross principals. |
 | Ownership | Cross-user profile/cart/conversation/preview/budget/order/event access fails. Wrong-owner track/cancel/checkouts expose no resource existence or private fields. |
 | Discovery | All predicates on one dish, city matching, open filtering, price strict boundaries, quantities, rating semantics, ETA reproducibility, pagination and duplicate IDs. Empty query results distinct from service outage. |
