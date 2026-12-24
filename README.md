@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation includes the catalog foundation and authentication and profiles. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
+Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation includes the catalog, identity and profiles, and MCP discovery and carts. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
 
 ## Local setup
 
@@ -49,7 +49,7 @@ The restaurant and dish tables use original string IDs and a foreign key from ea
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ~~~
 
-GET /health reports process liveness. Set DATABASE_URL and migrate before starting the app. Ordering tools, remote MCP, the model and UI are planned for later milestones.
+GET /health reports process liveness. Set DATABASE_URL and migrate before starting the app. The authenticated Streamable HTTP endpoint is available at /mcp.
 
 ## Authentication and profiles
 
@@ -97,6 +97,55 @@ Use the PostgreSQL error-log settings below for native or hosted deployments. Th
 | `log_min_error_statement` | `panic` |
 
 Revision `0004_identity_constraints` validates existing usernames and delivery labels. If the upgrade rejects preexisting rows, resolve their invalid values before retrying.
+
+## Connect an MCP client
+
+Run the server after applying migrations and seeding the catalog. Use the exact loopback URL http://127.0.0.1:8000/mcp and send the bearer returned by POST /api/eval/token in the Authorization header. The endpoint uses stateless Streamable HTTP with JSON responses. The app resolves the bearer on every HTTP request, including discovery. [Official MCP Python SDK v1.26.0](https://github.com/modelcontextprotocol/python-sdk/tree/v1.26.0)
+
+| Tool | Behavior |
+|---|---|
+| search_restaurants | Find open restaurants in the saved delivery city. All dish filters apply to the same dish. Supports price, restaurant and dish ratings, quantities, ETA, spice, allergens, diet and pagination. |
+| get_menu | Get a restaurant card and filtered dishes, including open and delivery-eligibility flags. |
+| add_to_cart | Add a dish using server prices and validate the full resulting cart. Optional expected_version and idempotency_key protect updates and retries. |
+| view_cart | Read the caller's cart, restrictions, current total and any conflicts. |
+
+With the server running, this Python example uses the same official client as the integration tests. It prints tool names and the cart total.
+
+~~~python
+import asyncio
+
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+
+async def main():
+    base = "http://127.0.0.1:8000"
+    async with httpx.AsyncClient(timeout=20) as http:
+        issued = await http.post(
+            f"{base}/api/eval/token",
+            json={"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"]},
+        )
+        issued.raise_for_status()
+        http.headers["Authorization"] = f"Bearer {issued.json()['token']}"
+        async with (
+            streamable_http_client(f"{base}/mcp", http_client=http) as (read, write, _),
+            ClientSession(read, write) as mcp,
+        ):
+            await mcp.initialize()
+            print([tool.name for tool in (await mcp.list_tools()).tools])
+            result = await mcp.call_tool("add_to_cart", {"dish_id": "D0005"})
+            if result.isError:
+                raise RuntimeError(result.structuredContent["error"]["code"])
+            print(result.structuredContent["result"]["total"])
+
+
+asyncio.run(main())
+~~~
+
+Inputs and structured outputs are published by tool discovery. Domain rejections have MCP isError set and include a stable error code. Use field values from the current cart when supplying expected_version. An idempotency key scopes a single normalized addition and its result to the authenticated owner. Reusing a key with different input returns IDEMPOTENCY_CONFLICT. Use view_cart for the current snapshot after a replay. Checkout and fulfillment are milestone 4.
+
+For non-loopback access, set TWIGGY_MCP_ALLOWED_HOSTS to the exact allowed Host values (comma-separated, with port where applicable). Browser-origin requests are rejected in this server-to-server configuration. Public HTTPS ingress, browser integration and remote qualification are later deployment work.
 
 ## Run tests
 
@@ -152,9 +201,20 @@ The original dataset README and source data are unchanged. The verified dependen
 | Source integrity | All six SHA-256 hashes unchanged |
 | Compose configuration | Validated; engine unavailable for container startup |
 
-The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Live MCP tests, ordering guardrails and original-intent evaluations belong to later milestones.
+The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Checkout and original-intent evaluations belong to later milestones.
 
 
 ### Milestone 2 verification
 
 On disposable PostgreSQL 17.4, the database upgraded from the seeded catalog revision to 0003_identity. Alembic found no schema drift and a repeat seed verified the existing catalog. The full suite passed **42 tests**, including independent eval users, password and bearer lifecycle, all diet/city presets, profile ownership, concurrent revisions, and validation/log redaction. See [PLAN.md](docs/PLAN.md#milestone-2-verified-evidence).
+
+
+### Milestone 3 verification
+
+The official MCP Python SDK v1.26.0 client initialized over HTTP against a loopback Uvicorn server and discovered all four milestone 3 tool schemas. The tests verified D0005 at ₹286, rejection of peanut-bearing D0010, two-user cart isolation, discovery filters, profile changes, and concurrent idempotent adds. The full suite passed **47 tests** against disposable PostgreSQL 17.4. See [PLAN.md](docs/PLAN.md#milestone-3-verified-evidence).
+
+To rerun just the real-client tests with DATABASE_URL pointed at disposable PostgreSQL:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pytest -q test/test_mcp.py
+~~~

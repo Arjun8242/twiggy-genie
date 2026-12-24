@@ -1,6 +1,7 @@
 from alembic import context
 
 from backend.app.catalog import models  # noqa: F401 (register catalog metadata)
+from backend.app.commerce import models as commerce_models  # noqa: F401
 from backend.app.config import database_url
 from backend.app.db import Base, make_engine
 from backend.app.identity import models as identity_models  # noqa: F401

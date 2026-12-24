@@ -7,10 +7,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.routing import Route
 
 from backend.app.catalog.vocabulary import Allergen
 from backend.app.db import make_engine
 from backend.app.identity.routes import IssuanceLimits, router
+from backend.app.mcp_transport import McpEndpoint
 
 logger = getLogger(__name__)
 IDENTITY_FIELDS = {
@@ -31,18 +33,23 @@ VALIDATION_CODES = {
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
+    mcp = McpEndpoint()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         application.state.engine = engine if engine is not None else make_engine()
         try:
             application.state.issuance_limits = IssuanceLimits()
-            yield
+            mcp.configure()
+            async with mcp.manager.run():
+                yield
         finally:
             if engine is None:
                 application.state.engine.dispose()
 
     application = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan)
     application.include_router(router)
+    application.router.routes.append(Route("/mcp", endpoint=mcp))
 
     @application.exception_handler(RequestValidationError)
     async def invalid_request(
@@ -85,7 +92,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @application.middleware("http")
     async def prevent_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith("/api/") or request.url.path == "/mcp":
             response.headers["Cache-Control"] = "no-store"
         return response
 

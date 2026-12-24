@@ -10,6 +10,7 @@ dependencies = [
     "alembic==1.14.1",
     "argon2-cffi==25.1.0",
     "fastapi==0.115.6",
+    "mcp==1.26.0",
     "psycopg[binary]==3.3.8",
     "pydantic==2.13.5",
     "python-dotenv==1.1.0",

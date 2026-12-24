@@ -6,6 +6,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
@@ -49,6 +50,7 @@ class Restaurant(Base):
 class Dish(Base):
     __tablename__ = "dishes"
     __table_args__ = (
+        UniqueConstraint("restaurant_id", "id", name="uq_dishes_restaurant_id_id"),
         CheckConstraint("id ~ '^D[0-9]{4}$'", name="ck_dishes_id_format"),
         CheckConstraint("name ~ '[^[:space:]]'", name="ck_dishes_name"),
         CheckConstraint(

@@ -6,10 +6,11 @@ from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from backend.app.commerce.models import Cart
 from backend.app.identity.models import AuthToken, Profile, User
 from backend.app.identity.schemas import (
     CITY_CENTERS,
@@ -154,6 +155,9 @@ def apply_profile_patch(
         for key, value in changes.items():
             setattr(profile, key, value)
         profile.revision += 1
+        session.execute(
+            update(Cart).where(Cart.user_id == profile.user_id).values(version=Cart.version + 1)
+        )
     view = profile_view(profile)
     session.commit()
     return view

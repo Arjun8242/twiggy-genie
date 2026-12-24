@@ -24,7 +24,7 @@ Signup accepts the profile payload with username and password and returns 201 wi
 
 An optional address object contains label, lat and lng. On account creation omission or null selects the city preset. PATCH accepts only city, diet, allergens, budget and address. Sending a new city without address or setting address to null selects the corresponding preset. Explicit null for other fields fails validation. The server derives user_id solely from the bearer, serializes updates on the caller's profile row and increments revision on material changes, including destination. Concurrent edits to different fields preserve both changes. Checkout and active-cart invalidation will use the profile revision when those records are implemented.
 
-Milestone 2 validates bearers on the HTTP routes and provides the shared resolver for the future MCP adapter. Eval users have no signup credentials or privileged role. Each issuance route has a rolling one-minute aggregate limit and a client-address limit within the process. Login also limits attempts per normalized username across client addresses. A limited request returns 429 and Retry-After without creating a user or token. Application database failures return a generic 500 and record a fixed log message. PostgreSQL deployment logging must exclude row details, bound values and failing statement text. Shared ingress throttling and account retention remain deployment configuration.
+The same shared bearer resolver authenticates identity HTTP routes and every MCP request. Eval users have no signup credentials or privileged role. Each issuance route has a rolling one-minute aggregate limit and a client-address limit within the process. Login also limits attempts per normalized username across client addresses. A limited request returns 429 and Retry-After without creating a user or token. Application database failures return a generic 500 and record a fixed log message. PostgreSQL deployment logging must exclude row details, bound values and failing statement text. Shared ingress throttling and account retention remain deployment configuration.
 
 ## Proposed tool surface
 
@@ -49,6 +49,14 @@ Additional tools:
 | approve_cart_budget | pending_request_id, expected_version, new_ceiling, new_request_ceiling?, idempotency_key? | Consume a budget-change request and update the temporary ceiling. Return authoritative cart. Retry the intended edit separately. |
 
 Genie always supplies observed cart versions and stable idempotency keys for cart-changing operations. Version and key remain optional on the required add tool for client compatibility unless the brief specifies otherwise. A direct call without a version edits the latest locked cart. An identical retried operation with a key replays its original result. Same key with different normalized input is an idempotency conflict. The optional preview version protects first-party UI from displaying a preview of a cart that changed since rendering.
+
+### Milestone 3 transport and cart behavior
+
+The official Python SDK serves Streamable HTTP with stateless JSON responses at the exact /mcp path. The bearer is resolved on every request, including initialize and tools/list. The server does not issue a transport session ID. Loopback Host values are allowed by default, with exact additional values configurable through TWIGGY_MCP_ALLOWED_HOSTS. Browser Origin headers are rejected. Configure public HTTPS during deployment qualification.
+
+This milestone exposes search_restaurants, get_menu, add_to_cart and view_cart. Discovery accepts max_eta_minutes, min_spice and excluded_allergens as flat aliases for nested constraints. Conflicting duplicate values fail. Allergen inputs accept canonical names and normalized aliases. An unknown allergen returns INVALID_ARGUMENT with the field and supported canonical names. The opaque next_cursor applies to the same caller and normalized request filters. Each page evaluates current profile, cart and catalog state. Start a fresh search if the cursor's boundary restaurant no longer matches. The published output schema requires outcome. Success carries result, and failure carries error with MCP isError. Catalog descriptions and private destinations are excluded from tool results.
+
+Cart version is 0 before the first successful add. Adds and material profile updates advance the existing cart version in the same transaction. A stable caller-supplied idempotency key replays the original outcome, including a domain rejection, for that user and normalized input. Replay data persists with the owner account. For a budget failure in this slice, details contain requested_total and current_ceiling. The budget approval challenge and corrective edit tools arrive with milestone 4.
 
 ## Data and validation policies
 
@@ -89,7 +97,7 @@ Use restaurant name, cuisine and dish name for case-insensitive normalized query
 
 ## Cart edits
 
-Restrict the active cart to one restaurant. add_to_cart increments an existing dish's quantity and rejects cross-restaurant additions with a structured replacement-required result. edit_cart operations:
+Restrict the active cart to one restaurant. PostgreSQL enforces that each cart line references a dish from its cart's restaurant. add_to_cart increments an existing dish's quantity and rejects cross-restaurant additions with a structured replacement-required result. edit_cart operations:
 
 - set_quantity requires dish_id and quantity (positive integer).
 - remove requires dish_id, removes the line, and supports corrective removal from invalid carts.

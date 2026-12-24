@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from backend.app.catalog.vocabulary import Allergen, City
+from backend.app.catalog.vocabulary import Allergen, City, normalize_allergen_aliases
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 Budget = Annotated[int, Field(ge=0, le=100_000)]
@@ -21,12 +21,6 @@ CITY_CENTERS: dict[City, tuple[float, float]] = {
     "Hyderabad": (17.385000, 78.486700),
     "Pune": (18.520400, 73.856700),
     "Chennai": (13.082700, 80.270700),
-}
-ALLERGEN_ALIASES = {
-    "groundnut": "peanut",
-    "groundnuts": "peanut",
-    "tree_nuts": "tree_nut",
-    "soya": "soy",
 }
 
 
@@ -53,15 +47,7 @@ class ProfileFields(Input):
     @field_validator("allergens", mode="before", check_fields=False)
     @classmethod
     def normalize_allergens(cls, value):
-        if not isinstance(value, list):
-            return value
-        normalized = []
-        for item in value:
-            if isinstance(item, str):
-                item = item.strip().lower().replace("-", "_").replace(" ", "_")
-                item = ALLERGEN_ALIASES.get(item, item)
-            normalized.append(item)
-        return normalized
+        return normalize_allergen_aliases(value)
 
     @field_validator("allergens", check_fields=False)
     @classmethod
