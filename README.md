@@ -49,7 +49,7 @@ The restaurant and dish tables use original string IDs and a foreign key from ea
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ~~~
 
-GET /health reports process liveness. Set DATABASE_URL and migrate before starting the app. The authenticated Streamable HTTP endpoint is available at /mcp.
+GET /health returns 200 when the app can reach PostgreSQL and 503 when the database check fails. Set DATABASE_URL and migrate before starting the app. The authenticated Streamable HTTP endpoint is available at /mcp.
 
 ## Authentication and profiles
 
@@ -165,7 +165,7 @@ Retry a placement using the same confirmation and, where required, the same chal
 
 The [Render Blueprint](render.yaml) declares a Docker web service and a separate PostgreSQL 17 database in Singapore. The database accepts connections from the private network. The Blueprint uses free plans and disables automatic deployments. Render's free service can spin down, and its free database expires after 30 days. [Blueprint reference](https://render.com/docs/blueprint-spec), [Free-tier limits](https://render.com/docs/free)
 
-Apply the Blueprint in an authorized Render workspace connected to this repository. The service receives its private database connection string as DATABASE_URL and the assigned host through RENDER_EXTERNAL_HOSTNAME. Include any custom host in TWIGGY_MCP_ALLOWED_HOSTS. The container runs as an unprivileged user and only copies the two catalog fixtures. Its entry point takes a PostgreSQL lock, applies Alembic migrations, verifies or seeds the catalog, and starts Uvicorn after preparation succeeds. Render supplies PORT and uses /health to check the process. [Render environment variables](https://render.com/docs/environment-variables)
+Apply the Blueprint in an authorized Render workspace connected to this repository. The service receives its private database connection string as DATABASE_URL and the assigned host through RENDER_EXTERNAL_HOSTNAME. Include any custom host in TWIGGY_MCP_ALLOWED_HOSTS. The container runs as an unprivileged user and only copies the two catalog fixtures. Its entry point takes a PostgreSQL lock, applies Alembic migrations, verifies or seeds the catalog, and starts Uvicorn after preparation succeeds. Render supplies PORT and uses /health to check database readiness. [Render environment variables](https://render.com/docs/environment-variables)
 
 The same entry point can run on an approved self-hosted server behind HTTPS ingress. Set DATABASE_URL to an isolated simulation database, preserve /mcp and the Authorization header through the proxy, and use the PostgreSQL logging settings above. The entry point disables Uvicorn access logs. Verify the host's proxy and database logging with the same sanitized acceptance checks before using it for qualification.
 
@@ -173,7 +173,7 @@ The same entry point can run on an approved self-hosted server behind HTTPS ingr
 .\.venv\Scripts\python.exe -m backend.deploy
 ~~~
 
-From a separate client process, run the verifier against the public HTTPS origin. It validates the TLS certificate, creates two synthetic eval users, validates discovery and tool response schemas, tests the ₹2,058 two-approval flow, and cancels its simulated order. Add one --server-log argument per exported log file to check the generated tokens, approval IDs and synthetic destination against those logs.
+From a separate client process, run the verifier against the public HTTPS origin. It validates TLS and database readiness, creates two synthetic eval users, validates discovery and tool response schemas, tests the ₹2,058 two-approval flow, and cancels its simulated order. For redaction evidence, capture server logs into local files while the verifier runs. Pass one --server-log argument per file and append entries without rotating or replacing the files during the run. The verifier checks only the entries appended during the run and rejects empty or unchanged exports.
 
 ~~~powershell
 .\.venv\Scripts\python.exe scripts/qualify_mcp.py https://your-qualification-host
@@ -181,9 +181,13 @@ From a separate client process, run the verifier against the public HTTPS origin
 
 ### Public HTTPS evidence
 
+The Render deployment is live at [twiggy-genie-h9c5.onrender.com](https://twiggy-genie-h9c5.onrender.com). Use [the exact MCP endpoint](https://twiggy-genie-h9c5.onrender.com/mcp) and obtain an eval bearer from POST /api/eval/token on the same origin. Render deployed commit 51aa0d7 from codex/render-qualification. Automatic deployments and Blueprint auto-sync are off.
+
+The official MCP verifier passed against Render in **9.5 seconds** with SDK 1.26.0 and protocol 2025-11-25. It verified all eight required tools, cart and order isolation, both approvals for the ₹2,058 fixture order, receipt replay, tracking and cancellation. A review of 7 application log entries and 44 PostgreSQL log entries found no credential-like values or synthetic destinations. Render confirmed an empty database IP allowlist. The managed PostgreSQL log settings could not be queried through the external connector, so the privacy check covers the sampled logs.
+
 A temporary Cloudflare Quick Tunnel exposed a loopback Uvicorn process backed by its own SCRAM-authenticated PostgreSQL 17.4 instance. The official MCP Python SDK v1.26.0 negotiated protocol 2025-11-25 over public HTTPS and passed the verifier in **4.7 seconds**. It checked all eight required tools, bearer and Origin rejection, tenant isolation, both approvals, receipt replay, tracking, and cancellation. Redaction passed in the sampled application, tunnel, and PostgreSQL logs. The temporary endpoint was shut down after verification. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/)
 
-Render's official schema validated the Blueprint, and **55 regression tests passed** on disposable PostgreSQL. The Docker image and a persistent Render deployment have yet to be verified. An authorized hosting workspace and repository connection are required to complete that check. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
+Render's planner required the SQL database identifier `twiggy_genie` and provisioned it as `twiggy_genie_jcje` in the `twiggy-genie-db` instance. The service receives the generated database URL from the Blueprint. **55 regression tests passed** on disposable PostgreSQL. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
 
 ## Run tests
 

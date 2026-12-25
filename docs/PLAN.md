@@ -1,6 +1,6 @@
 # Build plan and handoff
 
-**Current state** — Milestones 1–4 are complete. Milestone 5 has a deployment package and verified public HTTPS evidence from a temporary isolated host. Its persistent hosted deployment remains open. The original dataset is unchanged and organizer brief reconciliation is pending.
+**Current state** — Milestones 1–4 are complete. The initial Milestone 5 deployment passed public HTTPS qualification on Render. The readiness and log-evidence follow-up passed locally and still needs hosted verification. The original dataset is unchanged and organizer brief reconciliation is pending.
 
 ## Requirements verification
 
@@ -18,7 +18,7 @@ These numbers express implementation sequence. M1–M6 in [PRD](PRD.md) are comp
 | [x] 2 | Authentication and profiles. Implement signup/login, saved profile and destination, isolated eval token issuance and token lifecycle. | All four diets, ₹500 default, city presets, two identical eval profiles create distinct owners and tokens. Missing/invalid/revoked/expired bearer fails. Profile access isolated, safely update revisions. No credentials in logs. |
 | [x] 3 | MCP commerce foundation. Implement Streamable HTTP, search/menu/add/view via shared services and verify the supplied interface locally. See the milestone 3 evidence for the target topology and pending original brief reconciliation. | Real client connects, discovers tested typed schemas, independently adds D0005 and blocks D0010, cannot access another cart. Verify city, ETA, rating, diet/allergens, spice 0, budgets, idempotency, closed restaurants, same-dish filters and duplicate names. |
 | [x] 4 | Cart edits, budgets, full checkout and fulfillment. Implement controller-independent commerce constraints, edit/version rules, preview, placement, track, cancel and persistent simulator. | All eight tools discovered and exercised using real MCP. Cover [regression matrix](EVALS.md#deterministic-and-real-mcp-regression-matrix), including concurrent profile/edit/closure/preview/placement, stale/expired/replayed approvals, ₹2,000/₹2,001 boundary, repeated first-stage requests, second challenge and lost-response recovery. Verify all five stages and terminal cancellation. |
-| [ ] 5 | Early remote qualification. Deploy backend with public HTTPS MCP and evaluation endpoint, using isolated hosted simulation DB. | External client obtains fresh bearer, discovers all tools and completes approval/track flow outside the app. Verify exact route, Authorization, transport session isolation, schema compatibility and server redaction. Capture evidence and hosting configuration. |
+| [ ] 5 | Early remote qualification. Deploy backend with public HTTPS MCP and evaluation endpoint, using isolated hosted simulation DB. | External client obtains fresh bearer, discovers all tools and completes approval/track flow outside the app. Verify exact route, Authorization, transport session isolation, schema compatibility, database readiness and server redaction. The follow-up needs a hosted rerun. |
 | [ ] 6 | Genie controller and live model integration. Use minimal explicit state machine and authenticated MCP client. Start with deterministic controller tests, then live model smoke journeys. | Ambiguous quantity, less-spicy swap, budget decision, preview, explicit confirmation, edit-on-yes, separate high-value response and tracking. Prove controller handles authenticated messages and does not expose placement or budget consent to unguarded model actions. Verify prompt injection and concurrent conversations. |
 | [ ] 7 | First-party web experience. Profile UI, streamed chat, compact redacted tool activity, authoritative live cart and preview controls, tracking and reconnect behavior. | Complete PRD reference journey against real service. Render distinguishing menu details, current preview destination and totals safely, suppress stale controls, recover uncertain writes and isolate conversations, sessions and events. |
 | [ ] 8 | Live evaluations and regression analysis. Build grader from original intents and run at least 25, aim for 40. | Retain original cases and fixture conflicts; actual metrics, all attempted denominator, deterministic tests distinguished from paid live runs, independent direct MCP evidence. Preserve one observed bug, fix, regression and rerun. |
@@ -38,11 +38,11 @@ Start regression tests with the first implementation milestone. Use disposable d
 - Database configuration — the pytest fixture uses the same `DATABASE_URL` as the application and migrations. With it pointed at disposable PostgreSQL 17.4, `python -m pytest -q -rs` passed all 42 tests in 28.58 seconds. A targeted run without `DATABASE_URL` reported a setup error.
 - MCP commerce foundation (milestone 3) — added the four authenticated tools, owner-scoped carts, policy validation, version checks, idempotent additions and real-client tests. See the verified evidence below.
 - Checkout and fulfillment (milestone 4) — added explicit edits and budget approvals, version-bound previews, transactional placement and a persistent simulator. See the verified evidence below.
-- Hosted qualification (milestone 5, partial) — the public HTTPS trial, external MCP verification and deployment package are complete. The persistent hosting gate remains open. See the evidence below.
+- Hosted qualification (milestone 5) — deployed the Docker web service and private PostgreSQL 17 on Render, then passed public HTTPS qualification. See the evidence below.
 - Catalog verification — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
 - Remaining infrastructure check — Docker Compose configuration validation passed; Docker Desktop's engine was unavailable, so container startup was not exercised. The same migration and test commands ran successfully with native PostgreSQL.
 - Open authority check — organizer brief missing. Reconcile before final public MCP contract qualification.
-- Next task — complete milestone 5 on a persistent authorized hosting workspace. The temporary public trial passed and has been shut down.
+- Next task — qualify the Milestone 5 follow-up on the hosted deployment. Milestone 6 covers Genie controller and model integration.
 
 ### Milestone 1 verified evidence
 
@@ -174,13 +174,23 @@ Checkout verification used loopback HTTP. Public HTTPS, original brief reconcili
 | Redaction and runtime | The verifier completed in 4.7 seconds. Sampled application, tunnel and PostgreSQL logs contained none of the generated bearer values, confirmation, second challenge or synthetic address. The independent SCRAM-protected PostgreSQL instance and public tunnel were stopped. |
 | Deployment package | Prepared Dockerfile, allow-listed build context and free-tier Render Blueprint with private PostgreSQL. The startup entry point migrated and seeded the trial database before serving. Repeated bootstrap with a provider-style PostgreSQL URL and Alembic schema checks passed. Render's official JSON schema validated the Blueprint after quoting the auto-deploy value. |
 | Regression | 55 tests passed in 79.40 seconds against disposable PostgreSQL 17.4. The assigned Render Host acceptance and foreign Host rejection were tested over actual loopback HTTP. The original dataset diff was empty. |
-| Pending | Provision and verify a persistent host and database in an authorized workspace. No Render workspace was connected and the local Docker engine was unavailable. Render image build, hosted PostgreSQL logging policy, retained public URL and provider-side qualification remain unverified. |
+| Render deployment | Render built and deployed commit 51aa0d7db338a2dfa9949f56218bd4974c393410 from codex/render-qualification. The free-tier Docker service twiggy-genie and PostgreSQL 17 instance twiggy-genie-db are in Singapore. Render provisioned SQL database twiggy_genie_jcje from the configured identifier twiggy_genie. The database external IP allowlist is empty. |
+| Hosted public HTTPS | [Live MCP endpoint](https://twiggy-genie-h9c5.onrender.com/mcp). The official SDK verifier passed against Render in 9.5 seconds. It verified bearer and Origin rejection, discovery and schemas for all eight required tools, tenant isolation, the ₹2,058 two-stage approval, replay, tracking and cancellation. |
+| Hosted log sampling | Checked 7 app and 44 PostgreSQL entries in the qualification window. No credential-like values or synthetic destinations matched the scan. The external SQL connector could not read the private database's log settings. The allowlist stayed empty. |
 
-**Walkthrough decision** — The public ingress forwarded traffic to a dedicated simulation process. The exact Host allowlist and bearer checks still applied at the application boundary. Separating a temporary transport trial from persistent hosting keeps the evidence tied to the environment that actually ran.
+**Walkthrough decision** — The temporary tunnel verified HTTPS end to end before provisioning. The Render rollout then tested the same verifier against a managed public ingress and private database. Render’s planner rejected the hyphenated SQL identifier even though the public YAML schema passed. The service name stayed twiggy-genie and the Blueprint wired the generated database URL.
+
+### Milestone 5 independent review follow-up
+
+- Render probes `/health`, which checks PostgreSQL and returns 503 when the connection check fails.
+- The qualifier snapshots the supplied log files' lengths before running and requires fresh, nonblank entries in each file. Regressions reject zero-byte, whitespace-only and unchanged exports, accept appended sanitized entries, and reject a synthetic secret in the appended data.
+- `python -m pytest -q -rs -p no:cacheprovider test/test_qualification.py test/test_mcp.py` passed **10 tests in 36.53 seconds** on disposable PostgreSQL 17.4 with pytest plugin autoload disabled. The suite ran the full qualifier over loopback with the official MCP SDK, including both approvals, replay, tracking and cancellation. Ruff and Render's public Blueprint schema validation passed.
+- After consolidating the endpoints, `python -m pytest -q -p no:cacheprovider test/test_qualification.py` passed **6 tests in 12.02 seconds** on disposable PostgreSQL 17.4, including the loopback MCP qualifier.
+- Hosted qualification of the updated health check and a fresh redaction log capture are pending rollout.
 
 ## Next implementation task
 
-Complete milestone 5 on a persistent authorized deployment. Apply the Blueprint or use an approved equivalent target with isolated PostgreSQL. Run the same verifier against its assigned HTTPS origin and record the live endpoint and exported-log checks. Keep milestone 6 open until requested.
+After rolling out the Milestone 5 follow-up, rerun the public HTTPS verifier with log capture. Implement milestone 6 only when requested.
 
 ## Review process and evidence
 

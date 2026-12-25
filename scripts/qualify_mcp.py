@@ -77,18 +77,40 @@ async def call(mcp, schemas, name, arguments=None, *, error=None, outcome="succe
     return data["result"]
 
 
+def check_server_logs(log_offsets: dict[Path, int], sensitive_values: tuple[str, ...]):
+    for path, offset in log_offsets.items():
+        try:
+            with path.open("rb") as log:
+                log.seek(offset)
+                data = log.read()
+        except OSError:
+            raise QualificationError(
+                "A supplied server log could not be read."
+            ) from None
+        require(
+            bool(data.strip()), "A supplied server log has no entries from this run."
+        )
+        require(
+            not any(value.encode() in data for value in sensitive_values),
+            "A sensitive value appeared in the supplied server logs.",
+        )
+
+
 async def qualify(base: str, server_logs: list[Path]) -> None:
     started = monotonic()
+    log_offsets = {
+        path: path.stat().st_size if path.exists() else 0 for path in server_logs
+    }
     endpoint = f"{base}/mcp"
     label = f"Qualification destination {uuid4().hex}"
     profile = PROFILE | {
         "address": {"label": label, "lat": 12.9680135, "lng": 77.587095}
     }
     async with httpx.AsyncClient(timeout=25, trust_env=False) as http:
-        health = await http.get(f"{base}/health", timeout=90)
+        readiness = await http.get(f"{base}/health", timeout=90)
         require(
-            health.status_code == 200 and health.json() == {"status": "ok"},
-            "Health check failed.",
+            readiness.status_code == 200 and readiness.json() == {"status": "ok"},
+            "Database readiness check failed.",
         )
         rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         rejected = await http.post(endpoint, json=rpc, headers=HEADERS)
@@ -249,24 +271,20 @@ async def qualify(base: str, server_logs: list[Path]) -> None:
                 "Cancellation was not persisted.",
             )
 
-    for path in server_logs:
-        data = path.read_bytes()
-        require(
-            not any(
-                value.encode() in data
-                for value in (*tokens, confirmation, challenge, label)
-            ),
-            "A sensitive value appeared in the supplied server logs.",
-        )
+    check_server_logs(log_offsets, (*tokens, confirmation, challenge, label))
     print(
-        f"PASS HTTPS {base} | MCP {protocol} | SDK {version('mcp')} | {monotonic() - started:.1f}s"
+        f"PASS {base} | MCP {protocol} | SDK {version('mcp')} | {monotonic() - started:.1f}s"
     )
     print(
         "Eight required tools, bearer and origin checks, cart and order isolation, two approvals, replay, tracking and cancellation."
     )
     print(
         "Server log redaction: "
-        + ("passed" if server_logs else "not checked (no server logs supplied).")
+        + (
+            "no generated secrets found in entries appended during the run."
+            if server_logs
+            else "not checked (no server logs supplied)."
+        )
     )
 
 
@@ -275,7 +293,13 @@ def main() -> None:
     parser.add_argument(
         "base_url", help="Public HTTPS origin for the isolated deployment"
     )
-    parser.add_argument("--server-log", type=Path, action="append", default=[])
+    parser.add_argument(
+        "--server-log",
+        type=Path,
+        action="append",
+        default=[],
+        help="Local log file receiving new server entries during the run",
+    )
     args = parser.parse_args()
     url = urlsplit(args.base_url)
     if (

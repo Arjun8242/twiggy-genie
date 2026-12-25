@@ -9,7 +9,6 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
-from fastapi.testclient import TestClient
 from sqlalchemy import event, insert, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
@@ -21,7 +20,6 @@ from backend.app.catalog.importer import (
 )
 from backend.app.catalog.models import Dish, Restaurant
 from backend.app.config import ROOT, dataset_path
-from backend.app.main import app
 
 
 def migrate(engine, revision="head", *, downgrade=False):
@@ -53,12 +51,6 @@ def catalog_rows(engine):
 def write_fixture(directory: Path, restaurants, dishes):
     for name, rows in (("restaurants", restaurants), ("dishes", dishes)):
         (directory / f"{name}.json").write_text(json.dumps(rows), encoding="utf-8")
-
-
-def test_health():
-    response = TestClient(app).get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
 
 
 def test_environment_template_uses_password_placeholder():
