@@ -269,6 +269,9 @@ class McpEndpoint:
             for host in os.getenv("TWIGGY_MCP_ALLOWED_HOSTS", "").split(",")
             if host.strip()
         }
+        render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
+        if render_host:
+            self.allowed_hosts.add(render_host)
 
     async def _handle_authenticated(self, scope, receive, send) -> None:
         if scope["method"] != "POST":

@@ -81,6 +81,33 @@ async def _wait_for_blocked_calls(engine, holder_pid, count):
             await asyncio.sleep(0.02)
 
 
+def test_real_mcp_accepts_platform_assigned_host(live_server, monkeypatch):
+    hostname = "twiggy-qualification.onrender.com"
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", hostname)
+    monkeypatch.delenv("TWIGGY_MCP_ALLOWED_HOSTS", raising=False)
+
+    async def scenario(url):
+        async with httpx.AsyncClient(trust_env=False, timeout=20) as http:
+            token = await _issue(http, url)
+            endpoint = f"{url}/mcp"
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            headers = _bearer(token) | {"Accept": "application/json, text/event-stream"}
+            success = await http.post(
+                endpoint, json=body, headers=headers | {"Host": hostname}
+            )
+            assert success.status_code == 200
+            assert "preview_order" in {
+                tool["name"] for tool in success.json()["result"]["tools"]
+            }
+            rejected = await http.post(
+                endpoint, json=body, headers=headers | {"Host": "wrong.example"}
+            )
+            assert rejected.status_code == 403
+
+    with live_server() as url:
+        asyncio.run(scenario(url))
+
+
 def test_real_mcp_discovery_identity_and_cart(live_url):
     async def scenario():
         async with httpx.AsyncClient(trust_env=False, timeout=20) as http:

@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!pyproject.toml
+!alembic.ini
+!backend/
+!backend/**
+backend/**/__pycache__/
+backend/**/*.pyc
+!data/
+!data/twiggy_genie_v1/
+!data/twiggy_genie_v1/restaurants.json
+!data/twiggy_genie_v1/dishes.json

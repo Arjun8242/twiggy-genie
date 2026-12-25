@@ -151,7 +151,7 @@ asyncio.run(main())
 
 Inputs and structured outputs are published by tool discovery. Domain rejections have MCP isError set and include a stable error code. Use the current cart version for expected_version. A stable idempotency key scopes a cart write and its result to the authenticated owner and tool. Reusing a key with different input returns IDEMPOTENCY_CONFLICT. Use view_cart for the current snapshot after a replay.
 
-For non-loopback access, set TWIGGY_MCP_ALLOWED_HOSTS to the exact allowed Host values (comma-separated, with port where applicable). Browser-origin requests are rejected in this server-to-server configuration. Public HTTPS ingress, browser integration and remote qualification are later deployment work.
+For non-loopback access, set TWIGGY_MCP_ALLOWED_HOSTS to the exact allowed Host values (comma-separated, with port where applicable). Browser-origin requests are rejected in this server-to-server configuration. The public HTTPS transport was tested through a temporary Cloudflare ingress. See the qualification evidence below.
 
 ### Checkout and fulfillment
 
@@ -160,6 +160,30 @@ Call preview_order with the current expected_version and show the returned items
 For a budget rejection with pending_request_id, show the proposed total and get explicit budget consent. Call approve_cart_budget with the pending ID, expected_version and new_ceiling. Use new_request_ceiling only with separate consent to revise a specific request cap. Retry the original item change using the new cart version and any revised cap. Then request a new order preview. Budget approval alone creates no order.
 
 Retry a placement using the same confirmation and, where required, the same challenge. A successful replay returns the original receipt and a high-value first-stage retry after completion returns already_completed. Use track_order for current status. The simulator persists PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Its worker resumes due stages after a restart. cancel_order can stop a PLACED or ACCEPTED order and returns the original cancellation on repeat.
+
+## Hosted qualification
+
+The [Render Blueprint](render.yaml) declares a Docker web service and a separate PostgreSQL 17 database in Singapore. The database accepts connections from the private network. The Blueprint uses free plans and disables automatic deployments. Render's free service can spin down, and its free database expires after 30 days. [Blueprint reference](https://render.com/docs/blueprint-spec), [Free-tier limits](https://render.com/docs/free)
+
+Apply the Blueprint in an authorized Render workspace connected to this repository. The service receives its private database connection string as DATABASE_URL and the assigned host through RENDER_EXTERNAL_HOSTNAME. Include any custom host in TWIGGY_MCP_ALLOWED_HOSTS. The container runs as an unprivileged user and only copies the two catalog fixtures. Its entry point takes a PostgreSQL lock, applies Alembic migrations, verifies or seeds the catalog, and starts Uvicorn after preparation succeeds. Render supplies PORT and uses /health to check the process. [Render environment variables](https://render.com/docs/environment-variables)
+
+The same entry point can run on an approved self-hosted server behind HTTPS ingress. Set DATABASE_URL to an isolated simulation database, preserve /mcp and the Authorization header through the proxy, and use the PostgreSQL logging settings above. The entry point disables Uvicorn access logs. Verify the host's proxy and database logging with the same sanitized acceptance checks before using it for qualification.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m backend.deploy
+~~~
+
+From a separate client process, run the verifier against the public HTTPS origin. It validates the TLS certificate, creates two synthetic eval users, validates discovery and tool response schemas, tests the ₹2,058 two-approval flow, and cancels its simulated order. Add one --server-log argument per exported log file to check the generated tokens, approval IDs and synthetic destination against those logs.
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts/qualify_mcp.py https://your-qualification-host
+~~~
+
+### Public HTTPS evidence
+
+A temporary Cloudflare Quick Tunnel exposed a loopback Uvicorn process backed by its own SCRAM-authenticated PostgreSQL 17.4 instance. The official MCP Python SDK v1.26.0 negotiated protocol 2025-11-25 over public HTTPS and passed the verifier in **4.7 seconds**. It checked all eight required tools, bearer and Origin rejection, tenant isolation, both approvals, receipt replay, tracking, and cancellation. Redaction passed in the sampled application, tunnel, and PostgreSQL logs. The temporary endpoint was shut down after verification. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/)
+
+Render's official schema validated the Blueprint, and **55 regression tests passed** on disposable PostgreSQL. The Docker image and a persistent Render deployment have yet to be verified. An authorized hosting workspace and repository connection are required to complete that check. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
 
 ## Run tests
 

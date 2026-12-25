@@ -1,6 +1,6 @@
 # Build plan and handoff
 
-**Current state** — The catalog, identity, carts, checkout and simulated fulfillment are implemented. The official MCP client verified the eight required tools and the two cart extensions over loopback HTTP against disposable PostgreSQL 17.4. The original dataset remains unchanged. Milestones 5–10 and organizer brief reconciliation remain open.
+**Current state** — Milestones 1–4 are complete. Milestone 5 has a deployment package and verified public HTTPS evidence from a temporary isolated host. Its persistent hosted deployment remains open. The original dataset is unchanged and organizer brief reconciliation is pending.
 
 ## Requirements verification
 
@@ -38,10 +38,11 @@ Start regression tests with the first implementation milestone. Use disposable d
 - Database configuration — the pytest fixture uses the same `DATABASE_URL` as the application and migrations. With it pointed at disposable PostgreSQL 17.4, `python -m pytest -q -rs` passed all 42 tests in 28.58 seconds. A targeted run without `DATABASE_URL` reported a setup error.
 - MCP commerce foundation (milestone 3) — added the four authenticated tools, owner-scoped carts, policy validation, version checks, idempotent additions and real-client tests. See the verified evidence below.
 - Checkout and fulfillment (milestone 4) — added explicit edits and budget approvals, version-bound previews, transactional placement and a persistent simulator. See the verified evidence below.
+- Hosted qualification (milestone 5, partial) — the public HTTPS trial, external MCP verification and deployment package are complete. The persistent hosting gate remains open. See the evidence below.
 - Catalog verification — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
 - Remaining infrastructure check — Docker Compose configuration validation passed; Docker Desktop's engine was unavailable, so container startup was not exercised. The same migration and test commands ran successfully with native PostgreSQL.
 - Open authority check — organizer brief missing. Reconcile before final public MCP contract qualification.
-- Next task — implementation milestone 5 (early remote qualification), only when requested.
+- Next task — complete milestone 5 on a persistent authorized hosting workspace. The temporary public trial passed and has been shut down.
 
 ### Milestone 1 verified evidence
 
@@ -163,9 +164,23 @@ With pytest plugin autoload disabled, `python -m pytest -q -rs -p no:cacheprovid
 
 Checkout verification used loopback HTTP. Public HTTPS, original brief reconciliation and first-party consent handling remain open. External MCP clients are responsible for collecting and displaying user approvals.
 
+### Milestone 5 qualification evidence
+
+| Check | Outcome |
+|---|---|
+| Public transport | Verified the public Cloudflare HTTPS origin over certificate-validated HTTP from a separate client process. The official mcp 1.26.0 client connected to exact /mcp and negotiated protocol 2025-11-25. The temporary hostname was deviation-instrument-reynolds-heat.trycloudflare.com. It is no longer serving traffic. |
+| Isolation and schema | Two fresh eval bearers had independent carts. A client-supplied transport session ID did not change ownership. Missing bearer and untrusted Origin were rejected. Discovery and the results used by all eight required tools validated against their published schemas. |
+| Public ordering | Rejected peanut-bearing D0010, added six D0001 for ₹2,058 and confirmed the server quote through both approval stages. Replays returned the original challenge and receipt. Tracking persisted the order, rejected cross-owner track and cancel calls, and reflected the owner's cancellation. |
+| Redaction and runtime | The verifier completed in 4.7 seconds. Sampled application, tunnel and PostgreSQL logs contained none of the generated bearer values, confirmation, second challenge or synthetic address. The independent SCRAM-protected PostgreSQL instance and public tunnel were stopped. |
+| Deployment package | Prepared Dockerfile, allow-listed build context and free-tier Render Blueprint with private PostgreSQL. The startup entry point migrated and seeded the trial database before serving. Repeated bootstrap with a provider-style PostgreSQL URL and Alembic schema checks passed. Render's official JSON schema validated the Blueprint after quoting the auto-deploy value. |
+| Regression | 55 tests passed in 79.40 seconds against disposable PostgreSQL 17.4. The assigned Render Host acceptance and foreign Host rejection were tested over actual loopback HTTP. The original dataset diff was empty. |
+| Pending | Provision and verify a persistent host and database in an authorized workspace. No Render workspace was connected and the local Docker engine was unavailable. Render image build, hosted PostgreSQL logging policy, retained public URL and provider-side qualification remain unverified. |
+
+**Walkthrough decision** — The public ingress forwarded traffic to a dedicated simulation process. The exact Host allowlist and bearer checks still applied at the application boundary. Separating a temporary transport trial from persistent hosting keeps the evidence tied to the environment that actually ran.
+
 ## Next implementation task
 
-Read AGENTS.md and the revised documents. Implement milestone 5 only when requested. Qualify the hosted HTTPS service using an external real MCP client, record the verified interface and check the deployment's ownership and redaction behavior.
+Complete milestone 5 on a persistent authorized deployment. Apply the Blueprint or use an approved equivalent target with isolated PostgreSQL. Run the same verifier against its assigned HTTPS origin and record the live endpoint and exported-log checks. Keep milestone 6 open until requested.
 
 ## Review process and evidence
 
