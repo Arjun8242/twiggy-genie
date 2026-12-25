@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation includes the catalog, identity and profiles, and MCP discovery and carts. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
+Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation covers catalog, identity, carts, checkout and simulated fulfillment through MCP. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
 
 ## Local setup
 
@@ -108,6 +108,12 @@ Run the server after applying migrations and seeding the catalog. Use the exact 
 | get_menu | Get a restaurant card and filtered dishes, including open and delivery-eligibility flags. |
 | add_to_cart | Add a dish using server prices and validate the full resulting cart. Optional expected_version and idempotency_key protect updates and retries. |
 | view_cart | Read the caller's cart, restrictions, current total and any conflicts. |
+| preview_order | Quote the current cart, cost, ETA and saved destination for approval. |
+| place_order | Revalidate a confirmation and place once. Totals above ₹2,000 require a second challenge. |
+| track_order | Read the caller's order status, remaining ETA and persisted events. |
+| cancel_order | Cancel the caller's order while it is placed or accepted. |
+| edit_cart | Set quantity, remove, swap, replace, clear or tighten restrictions using the current version. |
+| approve_cart_budget | Apply a separately approved temporary budget change after a budget rejection. |
 
 With the server running, this Python example uses the same official client as the integration tests. It prints tool names and the cart total.
 
@@ -143,9 +149,17 @@ async def main():
 asyncio.run(main())
 ~~~
 
-Inputs and structured outputs are published by tool discovery. Domain rejections have MCP isError set and include a stable error code. Use field values from the current cart when supplying expected_version. An idempotency key scopes a single normalized addition and its result to the authenticated owner. Reusing a key with different input returns IDEMPOTENCY_CONFLICT. Use view_cart for the current snapshot after a replay. Checkout and fulfillment are milestone 4.
+Inputs and structured outputs are published by tool discovery. Domain rejections have MCP isError set and include a stable error code. Use the current cart version for expected_version. A stable idempotency key scopes a cart write and its result to the authenticated owner and tool. Reusing a key with different input returns IDEMPOTENCY_CONFLICT. Use view_cart for the current snapshot after a replay.
 
 For non-loopback access, set TWIGGY_MCP_ALLOWED_HOSTS to the exact allowed Host values (comma-separated, with port where applicable). Browser-origin requests are rejected in this server-to-server configuration. Public HTTPS ingress, browser integration and remote qualification are later deployment work.
+
+### Checkout and fulfillment
+
+Call preview_order with the current expected_version and show the returned items, amount, ETA and destination to the user. After the user approves the displayed quote, submit its confirmation_id to place_order. The five-minute quote becomes stale if the cart, delivery details or relevant catalog data change. Above ₹2,000, place_order first returns second_approval_required with a separate challenge_id and the original expiry. Show the amount again and submit both IDs after the second user approval. External clients are responsible for collecting these approvals. Keep confirmation IDs, challenge IDs and private destinations out of logs and transcripts.
+
+For a budget rejection with pending_request_id, show the proposed total and get explicit budget consent. Call approve_cart_budget with the pending ID, expected_version and new_ceiling. Use new_request_ceiling only with separate consent to revise a specific request cap. Retry the original item change using the new cart version and any revised cap. Then request a new order preview. Budget approval alone creates no order.
+
+Retry a placement using the same confirmation and, where required, the same challenge. A successful replay returns the original receipt and a high-value first-stage retry after completion returns already_completed. Use track_order for current status. The simulator persists PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Its worker resumes due stages after a restart. cancel_order can stop a PLACED or ACCEPTED order and returns the original cancellation on repeat.
 
 ## Run tests
 
@@ -201,7 +215,7 @@ The original dataset README and source data are unchanged. The verified dependen
 | Source integrity | All six SHA-256 hashes unchanged |
 | Compose configuration | Validated; engine unavailable for container startup |
 
-The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Checkout and original-intent evaluations belong to later milestones.
+The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Live original-intent evaluations belong to a later milestone.
 
 
 ### Milestone 2 verification
@@ -217,4 +231,14 @@ To rerun just the real-client tests with DATABASE_URL pointed at disposable Post
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m pytest -q test/test_mcp.py
+~~~
+
+### Milestone 4 verification
+
+The official MCP SDK exercised all eight required tools and two extensions against Uvicorn over loopback HTTP. The full suite passed **54 tests** on disposable PostgreSQL 17.4. It covered stale and expired previews, the ₹2,000/₹2,001 boundary, a ₹2,058 order from the original catalog, concurrent placement, transactional rollback and fulfillment restart and cancellation. Alembic reported no schema drift after upgrading the seeded database. The source dataset was unchanged. See [PLAN.md](docs/PLAN.md#milestone-4-verified-evidence).
+
+With DATABASE_URL pointed at a disposable PostgreSQL database, rerun the real-client checks with:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pytest -q test/test_mcp.py test/test_checkout.py
 ~~~

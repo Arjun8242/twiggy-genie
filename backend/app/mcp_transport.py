@@ -2,6 +2,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from json import loads
 from logging import getLogger
 from typing import Annotated
 
@@ -13,23 +14,34 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse
 
-from backend.app.commerce import service
+from backend.app.commerce import checkout, edits, fulfillment, service
 from backend.app.commerce.schemas import (
     ALLERGEN_VALUES,
     AddInput,
     AllergenInputDetails,
+    AlreadyCompleted,
+    ApproveBudgetInput,
+    Cancellation,
     CartView,
+    EditInput,
     Failure,
     Input,
     MenuInput,
     MenuResult,
+    OrderInput,
+    PlaceInput,
+    PreviewInput,
+    PreviewView,
+    Receipt,
     Rejection,
     SearchInput,
     SearchResult,
+    SecondApproval,
     Success,
+    Tracking,
 )
 from backend.app.identity.service import resolve_bearer
 
@@ -43,17 +55,24 @@ class ToolSpec:
     input: type[Input]
     output: type[BaseModel]
     call: Callable
+    alternatives: tuple[type[BaseModel], ...] = ()
 
     def definition(self, name: str) -> types.Tool:
+        outputs = self.output | Rejection
+        for alternative in self.alternatives:
+            outputs |= alternative
         schema = TypeAdapter(
-            Annotated[self.output | Rejection, Field(discriminator="outcome")]
+            Annotated[outputs, Field(discriminator="outcome")]
         ).json_schema(mode="serialization")
         return types.Tool(
             name=name,
             description=self.description,
             inputSchema=self.input.model_json_schema(),
             outputSchema={"type": "object", **schema},
-            annotations=types.ToolAnnotations(readOnlyHint=name != "add_to_cart"),
+            annotations=types.ToolAnnotations(
+                readOnlyHint=name
+                in {"search_restaurants", "get_menu", "view_cart", "track_order"}
+            ),
         )
 
 
@@ -82,6 +101,43 @@ TOOLS = {
         Success[CartView],
         lambda session, user_id, _args: service.view_cart(session, user_id),
     ),
+    "edit_cart": ToolSpec(
+        "Edit, clear or tighten the caller's cart.",
+        EditInput,
+        Success[CartView],
+        edits.edit_cart,
+    ),
+    "approve_cart_budget": ToolSpec(
+        "Apply explicit user approval for a pending one-cart budget change.",
+        ApproveBudgetInput,
+        Success[CartView],
+        edits.approve_cart_budget,
+    ),
+    "preview_order": ToolSpec(
+        "Quote the cart and delivery details for user approval.",
+        PreviewInput,
+        Success[PreviewView],
+        checkout.preview_order,
+    ),
+    "place_order": ToolSpec(
+        "Submit approval for a displayed quote. Above ₹2,000 a second user approval is required.",
+        PlaceInput,
+        Success[Receipt],
+        checkout.place_order,
+        (SecondApproval, AlreadyCompleted),
+    ),
+    "track_order": ToolSpec(
+        "Read persisted fulfillment events for the caller's order.",
+        OrderInput,
+        Success[Tracking],
+        fulfillment.track_order,
+    ),
+    "cancel_order": ToolSpec(
+        "Cancel the caller's order while placed or accepted.",
+        OrderInput,
+        Success[Cancellation],
+        fulfillment.cancel_order,
+    ),
 }
 
 
@@ -97,6 +153,34 @@ def _lookup_owner(engine, authorization: str):
     with Session(engine) as session:
         token = resolve_bearer(session, authorization)
         return token.user_id if token else None
+
+
+def _malformed_tool_call(body: bytes) -> JSONResponse | None:
+    try:
+        message = loads(body)
+    except ValueError:
+        return None
+    if not isinstance(message, dict) or message.get("method") != "tools/call":
+        return None
+    envelope = None
+    try:
+        envelope = types.JSONRPCRequest.model_validate(message)
+        types.CallToolRequest.model_validate(message)
+    except ValidationError:
+        # The SDK logs raw validation errors for malformed tool call envelopes.
+        logger.warning("Rejected malformed MCP tool call")
+        error = types.JSONRPCError(
+            jsonrpc="2.0",
+            id=envelope.id if envelope is not None else "server-error",
+            error=types.ErrorData(
+                code=types.INVALID_PARAMS, message="Invalid request parameters"
+            ),
+        )
+        return JSONResponse(
+            error.model_dump(mode="json", exclude_none=True),
+            status_code=200 if envelope is not None else 400,
+        )
+    return None
 
 
 class McpEndpoint:
@@ -153,11 +237,14 @@ class McpEndpoint:
                 request: Request = server.request_context.request
 
                 def run_tool():
-                    with Session(request.app.state.engine) as session:
+                    with Session(
+                        request.app.state.engine,
+                        info={"clock": request.app.state.clock},
+                    ) as session:
                         return spec.call(session, request.state.twiggy_owner, args)
 
                 result = await run_in_threadpool(run_tool)
-                if not isinstance(result, (Success, Rejection)):
+                if not isinstance(result, (Success, Rejection, *spec.alternatives)):
                     result = spec.output(result=result)
                 return _result(result)
             except service.Rejected as error:
@@ -182,6 +269,28 @@ class McpEndpoint:
             for host in os.getenv("TWIGGY_MCP_ALLOWED_HOSTS", "").split(",")
             if host.strip()
         }
+
+    async def _handle_authenticated(self, scope, receive, send) -> None:
+        if scope["method"] != "POST":
+            await self.manager.handle_request(scope, receive, send)
+            return
+        try:
+            body = await Request(scope, receive).body()
+        except ClientDisconnect:
+            return
+        if error := _malformed_tool_call(body):
+            await error(scope, receive, send)
+            return
+
+        async def receive_body():
+            nonlocal body
+            if body is None:
+                return await receive()
+            message = {"type": "http.request", "body": body, "more_body": False}
+            body = None
+            return message
+
+        await self.manager.handle_request(scope, receive_body, send)
 
     async def __call__(self, scope, receive, send) -> None:
         headers = Headers(scope=scope)
@@ -219,7 +328,7 @@ class McpEndpoint:
             else:
                 if owner_id is not None:
                     scope.setdefault("state", {})["twiggy_owner"] = owner_id
-                    await self.manager.handle_request(scope, receive, send)
+                    await self._handle_authenticated(scope, receive, send)
                     return
                 response = JSONResponse(
                     {"detail": "Invalid or missing credentials."},

@@ -1,16 +1,20 @@
 from dataclasses import dataclass
+from datetime import timedelta
 from hashlib import sha256
 from json import dumps
 from math import asin, ceil, cos, radians, sin, sqrt
+from secrets import token_urlsafe
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
 
 from backend.app.catalog.models import Dish, Restaurant
-from backend.app.commerce.models import Cart, CartAddReplay, CartItem
+from backend.app.commerce.clock import approval_digest, now
+from backend.app.commerce.models import BudgetRequest, Cart, CartAddReplay, CartItem
 from backend.app.commerce.schemas import (
     AddInput,
+    BudgetDetails,
     CartLine,
     CartView,
     Constraints,
@@ -94,6 +98,7 @@ def _discovery_constraints(filters: Discovery) -> Constraints:
 class Policy:
     profile: Profile
     constraints: Constraints
+    budget_override: int | None = None
 
     @property
     def diet(self):
@@ -107,7 +112,12 @@ class Policy:
 
     @property
     def budget(self):
-        return _lower(self.profile.budget, self.constraints.max_total)
+        ceiling = (
+            self.profile.budget
+            if self.budget_override is None
+            else self.budget_override
+        )
+        return _lower(ceiling, self.constraints.max_total)
 
     def dish_failure(self, dish: Dish) -> Failure | None:
         details = FailureDetails(dish_id=dish.id)
@@ -181,6 +191,14 @@ def _basket_conflicts(
                 message="A cart can hold at most 25 lines and 100 units.",
             )
         )
+    ceiling = policy.constraints.max_eta_minutes
+    if eta is not None and ceiling is not None and eta > ceiling:
+        failures.append(
+            Failure(
+                code="ETA_CONFLICT", message="The cart exceeds the delivery time limit."
+            )
+        )
+    # A higher budget can help only after all other constraints pass.
     if total > policy.budget:
         failures.append(
             Failure(
@@ -189,13 +207,6 @@ def _basket_conflicts(
                 details=FailureDetails(
                     requested_total=total, current_ceiling=policy.budget
                 ),
-            )
-        )
-    ceiling = policy.constraints.max_eta_minutes
-    if eta is not None and ceiling is not None and eta > ceiling:
-        failures.append(
-            Failure(
-                code="ETA_CONFLICT", message="The cart exceeds the delivery time limit."
             )
         )
     return failures
@@ -215,15 +226,28 @@ def _stored(cart: Cart | None) -> Constraints:
     return Constraints.model_validate(cart.constraints) if cart else Constraints()
 
 
-def _items(session: Session, cart: Cart | None) -> Basket:
+def _policy(
+    profile: Profile, cart: Cart | None, constraints: Constraints | None = None
+) -> Policy:
+    return Policy(
+        profile,
+        constraints if constraints is not None else _stored(cart),
+        cart.budget_override if cart else None,
+    )
+
+
+def _items(session: Session, cart: Cart | None, *, lock: bool = False) -> Basket:
     if cart is None:
         return {}
-    rows = session.execute(
+    statement = (
         select(Dish, CartItem.quantity)
         .join(CartItem, CartItem.dish_id == Dish.id)
         .where(CartItem.user_id == cart.user_id)
         .order_by(Dish.id)
     )
+    if lock:
+        statement = statement.with_for_update(read=True, of=Dish)
+    rows = session.execute(statement)
     return {dish.id: (dish, quantity) for dish, quantity in rows}
 
 
@@ -233,8 +257,10 @@ def _cart_view(
     travel = _travel_minutes(policy.profile, restaurant) if restaurant else 0
     total, eta = _basket_totals(basket, travel)
     conflicts = _basket_conflicts(policy, basket, total, eta)
-    if restaurant is not None and (
-        failure := _delivery_failure(policy.profile, restaurant)
+    if (
+        basket
+        and restaurant is not None
+        and (failure := _delivery_failure(policy.profile, restaurant))
     ):
         conflicts.insert(0, failure)
     return CartView(
@@ -263,10 +289,12 @@ def _cart_view(
 def view_cart(session: Session, user_id: UUID) -> CartView:
     profile = _profile(session, user_id)
     cart = session.get(Cart, user_id)
-    restaurant = session.get(Restaurant, cart.restaurant_id) if cart else None
-    return _cart_view(
-        Policy(profile, _stored(cart)), cart, restaurant, _items(session, cart)
+    restaurant = (
+        session.get(Restaurant, cart.restaurant_id)
+        if cart and cart.restaurant_id
+        else None
     )
+    return _cart_view(_policy(profile, cart), cart, restaurant, _items(session, cart))
 
 
 def _with_quantity(basket: Basket, dish: Dish, quantity: int) -> Basket:
@@ -289,7 +317,7 @@ def _apply_add(session: Session, profile: Profile, request: AddInput) -> AddResu
         raise Rejected("RESTAURANT_NOT_FOUND", "Restaurant unavailable.")
     if failure := _delivery_failure(profile, restaurant):
         return Rejection(error=failure)
-    if cart and cart.restaurant_id != restaurant_id:
+    if cart and cart.restaurant_id is not None and cart.restaurant_id != restaurant_id:
         raise Rejected(
             "CART_REPLACEMENT_REQUIRED",
             "The cart contains items from another restaurant.",
@@ -313,7 +341,7 @@ def _apply_add(session: Session, profile: Profile, request: AddInput) -> AddResu
     ):
         raise Rejected("DISH_NOT_FOUND", "Dish unavailable.")
     constraints = _combine(_stored(cart), request.constraints)
-    policy = Policy(profile, constraints)
+    policy = _policy(profile, cart, constraints)
     basket = _with_quantity(
         {key: (by_id[key], qty) for key, qty in quantities.items()},
         by_id[request.dish_id],
@@ -322,7 +350,9 @@ def _apply_add(session: Session, profile: Profile, request: AddInput) -> AddResu
     total, eta = _basket_totals(basket, _travel_minutes(profile, restaurant))
     conflicts = _basket_conflicts(policy, basket, total, eta)
     if conflicts:
-        return Rejection(error=conflicts[0])
+        return reject_candidate(
+            session, profile, cart, constraints, conflicts[0], request
+        )
 
     if cart is None:
         cart = Cart(
@@ -335,6 +365,7 @@ def _apply_add(session: Session, profile: Profile, request: AddInput) -> AddResu
         session.flush()
     else:
         cart.version += 1
+        cart.restaurant_id = restaurant_id
         cart.constraints = constraints.model_dump(mode="json")
     item = session.get(CartItem, (profile.user_id, request.dish_id))
     if item is None:
@@ -351,23 +382,64 @@ def _apply_add(session: Session, profile: Profile, request: AddInput) -> AddResu
     return Success[CartView](result=_cart_view(policy, cart, restaurant, basket))
 
 
-def add_to_cart(session: Session, user_id: UUID, request: AddInput) -> AddResult:
+def reject_candidate(
+    session, profile, cart, constraints, failure, request
+) -> Rejection:
+    if failure.code != "BUDGET_EXCEEDED":
+        return Rejection(error=failure)
+    token = token_urlsafe(32)
+    expires = now(session) + timedelta(minutes=5)
+    version = cart.version if cart else 0
+    session.add(
+        BudgetRequest(
+            digest=approval_digest(token),
+            user_id=profile.user_id,
+            cart_version=version,
+            profile_revision=profile.revision,
+            expires_at=expires,
+            proposal={
+                "operation": request.model_dump(
+                    mode="json", exclude={"idempotency_key"}
+                ),
+                "requested_total": failure.details.requested_total,
+                "request_ceiling": constraints.max_total,
+            },
+        )
+    )
+    return Rejection(
+        error=failure.model_copy(
+            update={
+                "details": BudgetDetails(
+                    requested_total=failure.details.requested_total,
+                    current_ceiling=failure.details.current_ceiling,
+                    pending_request_id=token,
+                    cart_version=version,
+                    expires_at=expires,
+                )
+            }
+        )
+    )
+
+
+def cart_write(session, user_id, request, operation, apply) -> AddResult:
     profile = _profile(session, user_id, write=True)
     key = request.idempotency_key
     normalized = request.model_dump(mode="json", exclude={"idempotency_key"})
+    if operation == "approve_budget":
+        normalized["pending_request_id"] = approval_digest(request.pending_request_id)
     if key is not None:
-        saved = session.get(CartAddReplay, (user_id, key))
+        saved = session.get(CartAddReplay, (user_id, key, operation))
         if saved is not None:
             if saved.request != normalized:
                 raise Rejected(
                     "IDEMPOTENCY_CONFLICT",
-                    "The key was already used for a different addition.",
+                    "The key was already used for a different request.",
                 )
             if saved.response["outcome"] == "error":
                 return Rejection.model_validate(saved.response)
             return Success[CartView].model_validate(saved.response)
     try:
-        result = _apply_add(session, profile, request)
+        result = apply(session, profile, request)
     except Rejected as error:
         result = Rejection(error=error.failure)
     if key is not None:
@@ -375,12 +447,17 @@ def add_to_cart(session: Session, user_id: UUID, request: AddInput) -> AddResult
             CartAddReplay(
                 user_id=user_id,
                 key=key,
+                operation=operation,
                 request=normalized,
                 response=result.model_dump(mode="json"),
             )
         )
     session.commit()
     return result
+
+
+def add_to_cart(session: Session, user_id: UUID, request: AddInput) -> AddResult:
+    return cart_write(session, user_id, request, "add", _apply_add)
 
 
 def _restaurant_card(profile: Profile, restaurant: Restaurant) -> RestaurantCard:
@@ -484,7 +561,7 @@ def search_restaurants(
     cart = session.get(Cart, user_id)
     basket = _items(session, cart)
     requested = _discovery_constraints(request)
-    policy = Policy(profile, _combine(_stored(cart), requested))
+    constraints = _combine(_stored(cart), requested)
     statement = (
         select(Restaurant, Dish)
         .join(Dish, Dish.restaurant_id == Restaurant.id)
@@ -502,7 +579,12 @@ def search_restaurants(
         grouped.setdefault(restaurant.id, (restaurant, []))[1].append(dish)
     results = []
     for restaurant, dishes in grouped.values():
-        replace = cart is not None and restaurant.id != cart.restaurant_id
+        replace = (
+            cart is not None
+            and cart.restaurant_id is not None
+            and restaurant.id != cart.restaurant_id
+        )
+        policy = _policy(profile, None if replace else cart, constraints)
         matching = _matching_dishes(
             restaurant, dishes, policy, request, {} if replace else basket
         )
@@ -555,8 +637,13 @@ def get_menu(session: Session, user_id: UUID, request: MenuInput) -> MenuResult:
     basket = (
         _items(session, cart) if cart and cart.restaurant_id == restaurant.id else {}
     )
-    policy = Policy(
-        profile, _combine(_stored(cart), _discovery_constraints(request.filters))
+    replacement = (
+        cart and cart.restaurant_id is not None and cart.restaurant_id != restaurant.id
+    )
+    policy = _policy(
+        profile,
+        None if replacement else cart,
+        _combine(_stored(cart), _discovery_constraints(request.filters)),
     )
     dishes = list(
         session.scalars(

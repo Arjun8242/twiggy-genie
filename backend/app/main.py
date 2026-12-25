@@ -1,7 +1,10 @@
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from logging import getLogger
 from typing import get_args
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -10,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Route
 
 from backend.app.catalog.vocabulary import Allergen
+from backend.app.commerce.fulfillment import run_simulator
 from backend.app.db import make_engine
 from backend.app.identity.routes import IssuanceLimits, router
 from backend.app.mcp_transport import McpEndpoint
@@ -32,7 +36,12 @@ VALIDATION_CODES = {
 }
 
 
-def create_app(engine: Engine | None = None) -> FastAPI:
+def create_app(
+    engine: Engine | None = None,
+    *,
+    clock: Callable[[], datetime] | None = None,
+    simulator_interval: float = 1.0,
+) -> FastAPI:
     mcp = McpEndpoint()
 
     @asynccontextmanager
@@ -40,9 +49,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         application.state.engine = engine if engine is not None else make_engine()
         try:
             application.state.issuance_limits = IssuanceLimits()
+            application.state.clock = clock
             mcp.configure()
-            async with mcp.manager.run():
-                yield
+            async with mcp.manager.run(), anyio.create_task_group() as group:
+                group.start_soon(
+                    run_simulator, application.state.engine, clock, simulator_interval
+                )
+                try:
+                    yield
+                finally:
+                    group.cancel_scope.cancel()
         finally:
             if engine is None:
                 application.state.engine.dispose()

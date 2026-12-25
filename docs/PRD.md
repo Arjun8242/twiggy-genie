@@ -1,6 +1,6 @@
 # Twiggy Genie | Product requirements
 
-**Status** — The catalog, identity and profiles, and the four MCP discovery and cart tools are implemented and tested. See [PLAN.md](PLAN.md) for current verification evidence. Checkout, fulfillment, Genie and the web experience are later milestones.
+**Status** — The catalog, identity, cart, checkout and fulfillment tools are implemented. See [PLAN.md](PLAN.md) for verification evidence. Hosted qualification, Genie and the web experience are later milestones.
 
 Discover food, adjust a cart, approve an order and follow delivery in Twiggy's Genie web chat or through an external MCP-capable assistant. Orders are simulated. Payments, real dispatch and merchant onboarding are outside the scope.
 

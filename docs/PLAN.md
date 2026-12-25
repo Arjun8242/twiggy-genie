@@ -1,6 +1,6 @@
 # Build plan and handoff
 
-**Current state** — The catalog, identity and profiles, and MCP discovery and cart functionality are implemented. Milestone 3 passed its local acceptance checks against disposable PostgreSQL 17.4 using the official MCP client over loopback HTTP. The original dataset remains unchanged. Milestones 4–10 and original organizer brief reconciliation remain open.
+**Current state** — The catalog, identity, carts, checkout and simulated fulfillment are implemented. The official MCP client verified the eight required tools and the two cart extensions over loopback HTTP against disposable PostgreSQL 17.4. The original dataset remains unchanged. Milestones 5–10 and organizer brief reconciliation remain open.
 
 ## Requirements verification
 
@@ -17,7 +17,7 @@ These numbers express implementation sequence. M1–M6 in [PRD](PRD.md) are comp
 | [x] 1 | Catalog foundation. Bootstrap Python app, local Postgres, schema/migrations, repeatable original-v1 importer, useful constraints and fixture configuration. Protect credentials and generated private data with .gitignore, provide .env.example and root README; configure local database. | From empty disposable DB, migrate and seed twice. Verify 120 restaurants, 3,000 dishes, 25 per restaurant, 20 per city, 9 closed, 430 spice-zero dishes, unchanged source IDs and records, valid FK, spice 0–5 and duplicate-name preservation. Reject malformed and incorrect/incomplete v1 fixtures atomically, test direct database writes and force concurrent import lock contention. Verify upgrade from a seeded database, placeholders and exact commands. |
 | [x] 2 | Authentication and profiles. Implement signup/login, saved profile and destination, isolated eval token issuance and token lifecycle. | All four diets, ₹500 default, city presets, two identical eval profiles create distinct owners and tokens. Missing/invalid/revoked/expired bearer fails. Profile access isolated, safely update revisions. No credentials in logs. |
 | [x] 3 | MCP commerce foundation. Implement Streamable HTTP, search/menu/add/view via shared services and verify the supplied interface locally. See the milestone 3 evidence for the target topology and pending original brief reconciliation. | Real client connects, discovers tested typed schemas, independently adds D0005 and blocks D0010, cannot access another cart. Verify city, ETA, rating, diet/allergens, spice 0, budgets, idempotency, closed restaurants, same-dish filters and duplicate names. |
-| [ ] 4 | Cart edits, budgets, full checkout and fulfillment. Implement controller-independent commerce constraints, edit/version rules, preview, placement, track, cancel and persistent simulator. | All eight tools discovered and exercised using real MCP. Cover [regression matrix](EVALS.md#deterministic-and-real-mcp-regression-matrix), including concurrent profile/edit/closure/preview/placement, stale/expired/replayed approvals, ₹2,000/₹2,001 boundary, repeated first-stage requests, second challenge and lost-response recovery. Verify all five stages and terminal cancellation. |
+| [x] 4 | Cart edits, budgets, full checkout and fulfillment. Implement controller-independent commerce constraints, edit/version rules, preview, placement, track, cancel and persistent simulator. | All eight tools discovered and exercised using real MCP. Cover [regression matrix](EVALS.md#deterministic-and-real-mcp-regression-matrix), including concurrent profile/edit/closure/preview/placement, stale/expired/replayed approvals, ₹2,000/₹2,001 boundary, repeated first-stage requests, second challenge and lost-response recovery. Verify all five stages and terminal cancellation. |
 | [ ] 5 | Early remote qualification. Deploy backend with public HTTPS MCP and evaluation endpoint, using isolated hosted simulation DB. | External client obtains fresh bearer, discovers all tools and completes approval/track flow outside the app. Verify exact route, Authorization, transport session isolation, schema compatibility and server redaction. Capture evidence and hosting configuration. |
 | [ ] 6 | Genie controller and live model integration. Use minimal explicit state machine and authenticated MCP client. Start with deterministic controller tests, then live model smoke journeys. | Ambiguous quantity, less-spicy swap, budget decision, preview, explicit confirmation, edit-on-yes, separate high-value response and tracking. Prove controller handles authenticated messages and does not expose placement or budget consent to unguarded model actions. Verify prompt injection and concurrent conversations. |
 | [ ] 7 | First-party web experience. Profile UI, streamed chat, compact redacted tool activity, authoritative live cart and preview controls, tracking and reconnect behavior. | Complete PRD reference journey against real service. Render distinguishing menu details, current preview destination and totals safely, suppress stale controls, recover uncertain writes and isolate conversations, sessions and events. |
@@ -37,10 +37,11 @@ Start regression tests with the first implementation milestone. Use disposable d
 - Identity and profiles (milestone 2) — added accounts, profile revisions, username/password login, opaque bearer issuance and revocation, and the evaluation endpoint. See the verified evidence below.
 - Database configuration — the pytest fixture uses the same `DATABASE_URL` as the application and migrations. With it pointed at disposable PostgreSQL 17.4, `python -m pytest -q -rs` passed all 42 tests in 28.58 seconds. A targeted run without `DATABASE_URL` reported a setup error.
 - MCP commerce foundation (milestone 3) — added the four authenticated tools, owner-scoped carts, policy validation, version checks, idempotent additions and real-client tests. See the verified evidence below.
+- Checkout and fulfillment (milestone 4) — added explicit edits and budget approvals, version-bound previews, transactional placement and a persistent simulator. See the verified evidence below.
 - Catalog verification — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
 - Remaining infrastructure check — Docker Compose configuration validation passed; Docker Desktop's engine was unavailable, so container startup was not exercised. The same migration and test commands ran successfully with native PostgreSQL.
 - Open authority check — organizer brief missing. Reconcile before final public MCP contract qualification.
-- Next task — implementation milestone 4 (cart edits, checkout and fulfillment), only when requested.
+- Next task — implementation milestone 5 (early remote qualification), only when requested.
 
 ### Milestone 1 verified evidence
 
@@ -136,9 +137,35 @@ After narrowing the cursor binding and removing the redundant mixed-cart read ch
 
 The deployment target is one ASGI backend behind public HTTPS with private PostgreSQL. Ingress should forward Authorization and the exact /mcp path and allow the service's public host. Host selection and external qualification remain milestone 5 work. The organizer brief is still unavailable, so the supplied schema is provisional pending reconciliation.
 
+### Milestone 4 verified evidence
+
+| Check | Outcome |
+|---|---|
+| Migration and catalog | Seeded at 0006_cart_restaurant_integrity, upgraded to 0007_checkout, ran Alembic schema check, and verified the same 120 restaurants and 3,000 dishes on repeat seed. The source dataset diff was empty. |
+| Real client | The official mcp 1.26.0 SDK connected to exact /mcp on loopback Uvicorn and discovered typed schemas for all eight required tools and both cart extensions. |
+| Edits and budgets | Verified quantity limits, rollback of rejected swaps, merged lines, explicit restaurant replacement, corrective removal and clearing, persisted restrictions, owner-bound budget challenges, exact expiry, replay and explicit request-cap revision. Budget approval preserved items and created zero orders. |
+| Checkout boundaries and retries | Controlled fixture prices of ₹2,000 and ₹2,001 exercised each side of the threshold. Six real D0001 servings quoted ₹2,058. Repeated first approval returned the same challenge without creating an order. Missing, foreign, expired and mismatched approvals failed. Two concurrent valid requests returned one receipt. A forced event-insert failure rolled back placement and cart reset. |
+| Stale previews and races | Used separate PostgreSQL connections to observe locks while edits, a new preview, profile changes and restaurant closure raced placement. Confirmed changed price, delivery and preparation data require a fresh quote. |
+| Fulfillment | Persisted each of the five statuses and resumed due stages after restarting Uvicorn. Cancellation was owner-scoped, replayable and terminal. A simulator tick racing cancellation recorded only one legal next event. |
+| Full suite | 54 passed in 151.58 seconds on fresh disposable PostgreSQL 17.4 with plugin autoload disabled, including six checkout and fulfillment scenarios over the real MCP client. Ruff, formatting and git diff checks passed. |
+
+**Walkthrough decision** — The transaction locks the user profile, cart, preview and catalog before revalidating the quote. It writes the order and first event, consumes the confirmation through a unique order link, and resets the cart atomically. The first real-client run exposed local PostgreSQL time offsets on replay. Responses now normalize to UTC, and the final suite verified identical challenge and cancellation times.
+
+### Milestone 4 independent review follow-up
+
+With pytest plugin autoload disabled, `python -m pytest -q -rs -p no:cacheprovider test/test_checkout.py` passed **7 tests in 72.91 seconds** on disposable PostgreSQL 17.4 using MCP SDK 1.26.0 over loopback HTTP. Ruff lint and formatting checks passed for the touched Python files. This follow-up reran the checkout suite. The earlier full-suite run is recorded above.
+
+| Finding | Fix and regression |
+|---|---|
+| Placement could succeed after expiry while waiting to write | Flush approval writes and check the deadline immediately before commit. Tests hold locks on the orders and order_events tables, observe placement waiting in PostgreSQL, advance the clock to the exact deadline, then verify that the order and events roll back and the cart remains unchanged. A fresh preview still places successfully. |
+| SDK validation logged raw approval IDs in malformed calls | Validate the MCP tool-call envelope before passing it to the SDK and emit a fixed warning on rejection. Tests send synthetic confirmation and challenge IDs in malformed calls and check the JSON-RPC error and warning logs for redaction. |
+| Budget approval was offered for an edit that also failed ETA | Check ETA before budget, so only a proposal with no other conflicts can generate a budget request. Tests cover both add and quantity changes, verify that neither creates a budget request or changes the cart, and still exercise a budget-only approval. |
+
+Checkout verification used loopback HTTP. Public HTTPS, original brief reconciliation and first-party consent handling remain open. External MCP clients are responsible for collecting and displaying user approvals.
+
 ## Next implementation task
 
-Read AGENTS.md and the revised documents. Implement milestone 4 only when requested. Reuse the existing cart policy and profile lock order for corrective edits, budget approval, checkout and fulfillment. Verify the complete eight-tool flow, approval rules and concurrent placement with the real MCP client.
+Read AGENTS.md and the revised documents. Implement milestone 5 only when requested. Qualify the hosted HTTPS service using an external real MCP client, record the verified interface and check the deployment's ownership and redaction behavior.
 
 ## Review process and evidence
 

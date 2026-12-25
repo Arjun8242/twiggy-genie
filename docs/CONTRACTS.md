@@ -56,7 +56,7 @@ The official Python SDK serves Streamable HTTP with stateless JSON responses at 
 
 This milestone exposes search_restaurants, get_menu, add_to_cart and view_cart. Discovery accepts max_eta_minutes, min_spice and excluded_allergens as flat aliases for nested constraints. Conflicting duplicate values fail. Allergen inputs accept canonical names and normalized aliases. An unknown allergen returns INVALID_ARGUMENT with the field and supported canonical names. The opaque next_cursor applies to the same caller and normalized request filters. Each page evaluates current profile, cart and catalog state. Start a fresh search if the cursor's boundary restaurant no longer matches. The published output schema requires outcome. Success carries result, and failure carries error with MCP isError. Catalog descriptions and private destinations are excluded from tool results.
 
-Cart version is 0 before the first successful add. Adds and material profile updates advance the existing cart version in the same transaction. A stable caller-supplied idempotency key replays the original outcome, including a domain rejection, for that user and normalized input. Replay data persists with the owner account. For a budget failure in this slice, details contain requested_total and current_ceiling. The budget approval challenge and corrective edit tools arrive with milestone 4.
+Cart version is 0 before the first successful add. Adds and material profile updates advance the existing cart version in the same transaction. A stable caller-supplied idempotency key replays the original outcome, including a domain rejection, for that user and normalized input. Replay data persists with the owner account. Milestone 4 adds corrective edits, budget approvals, checkout and tracking to that transport.
 
 ## Data and validation policies
 
@@ -118,6 +118,12 @@ Reject irrelevant fields and unknown write fields. A failed edit preserves all c
 
 **Trust boundary.** Genie enforces human approval at the controller using authenticated message events. An external client can demonstrate the server protocol but a bearer and confirmation/challenge ID cannot independently prove human consent or display. Document the external client's obligation to show the preview and collect each approval. Verify the brief for any stronger requirement; independently verified human approval would require an additional trusted approval mechanism and interface compatibility review. Keep profile changes, budget consent and placement under first-party deterministic user-event control.
 
+### Milestone 4 response outcomes
+
+Normal placement returns outcome=success and a receipt. The first valid call above ₹2,000 returns outcome=second_approval_required with the typed challenge payload and no order. Replay after completion returns the saved receipt. A high-value replay without the second challenge uses outcome=already_completed. Unknown and foreign confirmation IDs return the same error. A malformed MCP tool call envelope returns a redacted JSON-RPC invalid-parameters error. Revalidation binds the server quote, eligibility attributes, cart version, profile revision and destination. Before committing a new challenge or placement, recheck expiry after database writes finish waiting on locks. The order persists item and delivery snapshots and the original receipt timestamp.
+
+A rejected add, quantity change or swap can return the five-minute budget request when budget is the sole blocker. Budget approval changes the ceiling and cart version, preserving the items. A replacement uses the saved budget; clear the cart explicitly before obtaining a temporary ceiling for a different restaurant. Budget request expiry and stale versions are checked under the same owner lock as cart writes. Each successful placement resets the cart and advances its version.
+
 ## Typed responses
 
 All timestamps UTC ISO 8601. IDs opaque. Catalog names are display data; actual identity is by ID. The typed discovery implementation must expose discriminated outcomes including failure details. The following field model is the proposed contract (question mark means optional or nullable where specified).
@@ -168,4 +174,4 @@ Any read-only frontend projection uses shared services or MCP, with equivalent e
 
 ## Example direct client calls
 
-For the Bengaluru veg profile with peanuts excluded and ₹500 budget, get_menu on R001 exposes eligible D0005 (₹286). add_to_cart on D0010 with quantity 1 fails ALLERGEN_CONFLICT; D0005 succeeds. view_cart reports one serving and ₹286. preview_order returns expiry and confirmation ID; after user approval place_order returns one receipt. track_order accepts only the authenticated owner's order ID. These are specification examples and will be verified at implementation.
+For the Bengaluru veg profile with peanuts excluded and ₹500 budget, get_menu on R001 exposes eligible D0005 (₹286). add_to_cart on D0010 with quantity 1 fails ALLERGEN_CONFLICT; D0005 succeeds. view_cart reports one serving and ₹286. preview_order returns expiry and confirmation ID; after user approval place_order returns one receipt. track_order accepts only the authenticated owner's order ID. The local real-client verification is recorded in [PLAN](PLAN.md).

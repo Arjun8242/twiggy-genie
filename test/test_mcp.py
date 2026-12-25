@@ -1,13 +1,10 @@
 import asyncio
-import socket
 from contextlib import asynccontextmanager
-from threading import Thread
-from time import monotonic, sleep
+from time import monotonic
 from uuid import UUID
 
 import httpx
 import pytest
-import uvicorn
 from jsonschema import Draft202012Validator
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -15,44 +12,12 @@ from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.catalog.importer import import_catalog
 from backend.app.catalog.models import Restaurant
 from backend.app.commerce.models import CartItem
-from backend.app.config import dataset_path
 from backend.app.identity.models import Profile
-from backend.app.main import create_app
 
 pytestmark = pytest.mark.postgres
 PROFILE = {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"]}
-
-
-@pytest.fixture
-def live_url(migrated_engine):
-    import_catalog(migrated_engine, dataset_path())
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        server = uvicorn.Server(
-            uvicorn.Config(
-                create_app(migrated_engine),
-                log_level="warning",
-                lifespan="on",
-                ws="none",
-            )
-        )
-        worker = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        worker.start()
-        try:
-            deadline = monotonic() + 15
-            while not server.started:
-                if not worker.is_alive() or monotonic() >= deadline:
-                    pytest.fail("Loopback MCP HTTP server did not start.")
-                sleep(0.02)
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            worker.join(timeout=15)
-            assert not worker.is_alive()
 
 
 def _bearer(token):
@@ -150,6 +115,12 @@ def test_real_mcp_discovery_identity_and_cart(live_url):
                     "get_menu",
                     "add_to_cart",
                     "view_cart",
+                    "edit_cart",
+                    "approve_cart_budget",
+                    "preview_order",
+                    "place_order",
+                    "track_order",
+                    "cancel_order",
                 }
                 for tool in tools.values():
                     assert (

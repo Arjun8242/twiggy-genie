@@ -1,6 +1,9 @@
+from datetime import UTC
 from typing import Annotated, Generic, Literal, TypeVar, get_args
 
 from pydantic import (
+    AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -23,6 +26,12 @@ Spice = Annotated[int, Field(ge=0, le=5)]
 Eta = Annotated[int, Field(ge=0, le=100_000)]
 Rating = Annotated[float, Field(ge=0, le=5, allow_inf_nan=False)]
 SearchText = Annotated[str, Field(min_length=1, max_length=120)]
+Version = Annotated[int, Field(ge=0, le=2**63 - 1)]
+RetryKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
+ApprovalId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
+UtcTimestamp = Annotated[
+    AwareDatetime, AfterValidator(lambda value: value.astimezone(UTC))
+]
 ALLERGEN_VALUES = get_args(Allergen)
 AllergenInput = Annotated[
     Allergen,
@@ -109,10 +118,63 @@ class AddInput(Input):
     dish_id: DishId
     quantity: Quantity = 1
     constraints: Constraints = Field(default_factory=Constraints)
-    expected_version: Annotated[int, Field(ge=0, le=2**63 - 1)] | None = None
-    idempotency_key: (
-        Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")] | None
-    ) = None
+    expected_version: Version | None = None
+    idempotency_key: RetryKey | None = None
+
+
+class EditInput(Input):
+    operation: Literal[
+        "set_quantity", "remove", "swap", "replace_cart", "clear", "tighten_constraints"
+    ]
+    expected_version: Version
+    idempotency_key: RetryKey | None = None
+    dish_id: DishId | None = None
+    replacement_dish_id: DishId | None = None
+    quantity: Quantity | None = None
+    constraints: Constraints | None = None
+
+    @model_validator(mode="after")
+    def operation_fields(self):
+        required, optional = {
+            "set_quantity": ({"dish_id", "quantity"}, {"constraints"}),
+            "remove": ({"dish_id"}, set()),
+            "swap": ({"dish_id", "replacement_dish_id"}, {"constraints"}),
+            "replace_cart": ({"replacement_dish_id", "quantity"}, {"constraints"}),
+            "clear": (set(), set()),
+            "tighten_constraints": ({"constraints"}, set()),
+        }[self.operation]
+        fields = self.model_fields_set & {
+            "dish_id",
+            "replacement_dish_id",
+            "quantity",
+            "constraints",
+        }
+        if not required <= fields <= required | optional or any(
+            getattr(self, field) is None for field in required
+        ):
+            raise ValueError("Fields do not match the edit operation.")
+        return self
+
+
+class ApproveBudgetInput(Input):
+    pending_request_id: ApprovalId = Field(repr=False)
+    expected_version: Version
+    new_ceiling: Budget
+    new_request_ceiling: Budget | None = None
+    idempotency_key: RetryKey | None = None
+
+
+class PreviewInput(Input):
+    expected_version: Version | None = None
+
+
+class PlaceInput(Input):
+    confirmation_id: ApprovalId = Field(repr=False)
+    challenge_id: ApprovalId | None = Field(default=None, repr=False)
+
+
+class OrderInput(Input):
+    order_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
 class RestaurantCard(BaseModel):
@@ -172,6 +234,12 @@ class FailureDetails(BaseModel):
     current_ceiling: int | None = None
 
 
+class BudgetDetails(FailureDetails):
+    pending_request_id: ApprovalId = Field(repr=False)
+    cart_version: int
+    expires_at: UtcTimestamp
+
+
 class AllergenInputDetails(BaseModel):
     field: Literal["excluded_allergens"] = "excluded_allergens"
     allowed_values: list[Allergen]
@@ -181,7 +249,7 @@ class Failure(BaseModel):
     code: str
     message: str
     retryable: bool = False
-    details: FailureDetails | AllergenInputDetails | None = None
+    details: BudgetDetails | FailureDetails | AllergenInputDetails | None = None
 
 
 class CartView(BaseModel):
@@ -195,6 +263,64 @@ class CartView(BaseModel):
     effective_allergens: list[Allergen]
     effective_max_total: int
     conflicts: list[Failure]
+
+
+class PreviewView(BaseModel):
+    cart: CartView
+    restaurant: RestaurantCard
+    destination_label: str = Field(repr=False)
+    confirmation_id: ApprovalId = Field(repr=False)
+    expires_at: UtcTimestamp
+    requires_second_approval: bool
+
+
+class Receipt(BaseModel):
+    order_id: str
+    total: int
+    status: Literal["PLACED"] = "PLACED"
+    created_at: UtcTimestamp
+
+
+class NextApproval(BaseModel):
+    code: Literal["SECOND_APPROVAL_REQUIRED"] = "SECOND_APPROVAL_REQUIRED"
+    total: int
+    challenge_id: ApprovalId = Field(repr=False)
+    expires_at: UtcTimestamp
+
+
+class SecondApproval(BaseModel):
+    outcome: Literal["second_approval_required"] = "second_approval_required"
+    result: NextApproval
+
+
+class AlreadyCompleted(BaseModel):
+    outcome: Literal["already_completed"] = "already_completed"
+    result: Receipt
+
+
+OrderStatus = Literal[
+    "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
+]
+
+
+class EventView(BaseModel):
+    event_id: int
+    status: OrderStatus
+    timestamp: UtcTimestamp
+
+
+class Tracking(BaseModel):
+    order_id: str
+    status: OrderStatus
+    eta_minutes: int | None
+    events: list[EventView]
+    can_cancel: bool
+
+
+class Cancellation(BaseModel):
+    order_id: str
+    status: Literal["CANCELLED"] = "CANCELLED"
+    cancelled_at: UtcTimestamp
 
 
 T = TypeVar("T")
