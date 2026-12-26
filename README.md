@@ -229,7 +229,7 @@ Verify any public HTTPS deployment from an external process using the official M
 .\.venv\Scripts\python.exe scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com
 ```
 
-**Public HTTPS verification** — On 26 December 2026, Render deployed `cbc3602`. The public qualifier passed in 7.8 seconds, including authentication, isolation, checkout, replay, tracking and cancellation. Royal Darbar returned results through live Groq. See [release evidence and hosting duration](docs/PLAN.md#milestone-9-release-verification).
+**Public HTTPS verification** — The Render release `9333c5c` running on Neon passed the public MCP qualifier in 10.5 seconds, including authentication, isolation, checkout, replay, tracking and cancellation. A fresh Royal Darbar session completed a live Groq search, cart addition and ₹286 order preview. See [release evidence and hosting duration](docs/PLAN.md#milestone-9-release-verification).
 
 ---
 

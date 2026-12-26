@@ -1,6 +1,6 @@
 # Twiggy Genie | Product requirements
 
-**Status** — Local Milestones 1–8 and public HTTPS qualification passed. See [PLAN.md](PLAN.md) for deployment evidence and outstanding hosting duration.
+**Status** — Milestones 1–9 verified, including public HTTPS qualification after the Neon cutover. See [PLAN.md](PLAN.md) for evidence and the judging window.
 
 Discover food, adjust a cart, approve an order and follow delivery in Twiggy's Genie web chat or through an external MCP-capable assistant. Orders are simulated. Payments, real dispatch and merchant onboarding are outside the scope.
 
