@@ -1,6 +1,6 @@
 # Twiggy Genie | Product requirements
 
-**Status** — The catalog, identity, cart, checkout and fulfillment tools are implemented. See [PLAN.md](PLAN.md) for verification evidence. The backend has passed hosted qualification. Genie and its web interface run locally.
+**Status** — Milestones 1–8 (catalog, identity, cart, checkout, fulfillment, `/mcp`, Genie controller, Royal Darbar web UI, and 40-intent live evaluation harness) are implemented and verified locally with 0 safety violations. Milestone 5 passed public HTTPS qualification on Render (`9868e0e`); Milestone 9 Render redeploy/re-qualification and original organizer brief reconciliation remain open. See [PLAN.md](PLAN.md) for verification evidence.
 
 Discover food, adjust a cart, approve an order and follow delivery in Twiggy's Genie web chat or through an external MCP-capable assistant. Orders are simulated. Payments, real dispatch and merchant onboarding are outside the scope.
 

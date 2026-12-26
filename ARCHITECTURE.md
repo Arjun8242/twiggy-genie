@@ -1,13 +1,13 @@
 # Twiggy Genie | Proposed architecture
 
-**Status** — The FastAPI service, authenticated MCP tools, Genie controller and same-origin web UI are implemented. The competition allows any stack according to the supplied specification. Verify interface and scoring obligations against the original brief (not in the repository). See [PLAN.md](docs/PLAN.md) for verification evidence.
+**Status** — Milestones 1–8 are implemented and verified locally (FastAPI service, PostgreSQL catalog/identity/commerce/checkout/fulfillment, authenticated `/mcp`, Genie controller with Groq `openai/gpt-oss-20b`, same-origin Royal Darbar web UI, and 40-intent live evaluation harness). Milestone 9 local verification passed; Render redeploy/re-qualification and original organizer brief reconciliation remain open. See [PLAN.md](docs/PLAN.md) for verification evidence.
 
 ## System boundaries
 
 ~~~mermaid
 flowchart TD
     W["Same-origin web chat and cart"] --> G["Genie controller"]
-    G <--> L["Tool-calling LLM"]
+    G <--> L["Groq structured-intent LLM"]
     G --> M["Authenticated Streamable HTTP /mcp"]
     X["External MCP client"] --> M
     M --> S["Shared commerce services"]

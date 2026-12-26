@@ -218,7 +218,7 @@ Verify any public HTTPS deployment from an external process using the official M
 .\.venv\Scripts\python.exe scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com
 ```
 
-**Verified public HTTPS evidence:** Passed against [`https://twiggy-genie-h9c5.onrender.com/mcp`](https://twiggy-genie-h9c5.onrender.com/mcp) (SDK `1.26.0`, protocol `2025-11-25`) — verified TLS, `/health`, bearer & Origin rejection, discovery schemas for all 8 tools, two-user isolation, the ₹2,058 two-stage approval flow, receipt replay, tracking, cancellation, and log redaction. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
+**Verified public HTTPS evidence:** Passed against [`https://twiggy-genie-h9c5.onrender.com/mcp`](https://twiggy-genie-h9c5.onrender.com/mcp) at Milestone 5 (`9868e0e`, SDK `1.26.0`, protocol `2025-11-25`) — verified TLS, `/health`, bearer & Origin rejection, discovery schemas for all 8 tools, two-user isolation, the ₹2,058 two-stage approval flow, receipt replay, tracking, cancellation, and log redaction. During Milestone 9 re-verification, Render returned HTTP `502` (`Database readiness check failed`); push and redeploy Render (with `GROQ_API_KEY` configured) and rerun `scripts/qualify_mcp.py` before final release. See [PLAN.md](docs/PLAN.md#milestone-9-release-verification).
 
 ---
 
@@ -234,7 +234,7 @@ Verify any public HTTPS deployment from an external process using the official M
 │   │   ├── genie.py         # Explicit state-machine chat controller & Groq adapter
 │   │   ├── web.py           # Same-origin UI routes & /api/state snapshot
 │   │   └── main.py          # FastAPI app factory & lifespan
-│   ├── alembic/             # Database migrations (0001–0007)
+│   ├── migrations/          # Alembic database migrations (0001–0007)
 │   └── deploy.py            # Production startup entrypoint (lock -> migrate -> seed -> serve)
 ├── frontend/                # Same-origin Royal Darbar web UI (HTML, CSS, JS, local fonts/assets)
 ├── evals/                   # Milestone 8 deterministic grader & 40-intent live runner
