@@ -9,6 +9,7 @@ import anyio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,11 +17,13 @@ from starlette.routing import Route
 
 from backend.app.catalog.vocabulary import Allergen
 from backend.app.commerce.fulfillment import run_simulator
+from backend.app.config import ROOT
 from backend.app.db import make_engine
 from backend.app.genie import groq_intent
 from backend.app.genie import router as genie_router
 from backend.app.identity.routes import IssuanceLimits, router
 from backend.app.mcp_transport import McpEndpoint
+from backend.app.web import router as web_router
 
 logger = getLogger(__name__)
 IDENTITY_FIELDS = {
@@ -59,6 +62,7 @@ def create_app(
             application.state.genie_conversations = OrderedDict()
             mcp.configure()
             async with mcp.manager.run(), anyio.create_task_group() as group:
+                application.state.chat_tasks = group
                 group.start_soon(
                     run_simulator, application.state.engine, clock, simulator_interval
                 )
@@ -129,6 +133,8 @@ def create_app(
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return JSONResponse({"status": "ok"})
 
+    application.include_router(web_router)
+    application.mount("/assets", StaticFiles(directory=ROOT / "frontend", html=True))
     return application
 
 

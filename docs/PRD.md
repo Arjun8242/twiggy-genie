@@ -1,6 +1,6 @@
 # Twiggy Genie | Product requirements
 
-**Status** — The catalog, identity, cart, checkout and fulfillment tools are implemented. See [PLAN.md](PLAN.md) for verification evidence. Hosted qualification, Genie and the web experience are later milestones.
+**Status** — The catalog, identity, cart, checkout and fulfillment tools are implemented. See [PLAN.md](PLAN.md) for verification evidence. The backend has passed hosted qualification. Genie and its web interface run locally.
 
 Discover food, adjust a cart, approve an order and follow delivery in Twiggy's Genie web chat or through an external MCP-capable assistant. Orders are simulated. Payments, real dispatch and merchant onboarding are outside the scope.
 
@@ -61,3 +61,9 @@ On reconnect, recover cart and persisted order status. Resolve uncertain write o
 ## Release decision
 
 Release when required M1–M6 and engineering evidence is available, the public interface is reconciled with the organizer brief, and a real remote client finishes an order. As an internal quality target, block release on observed diet, allergy, ownership or confirmation protocol violations. Report known fixture conflicts and failed cases alongside actual metrics. The supplied documents specify no minimum task-success percentage. Complete core evidence before pursuing bonus features.
+
+### Royal Darbar web presentation
+
+The static client uses local fonts and images under the same-origin asset mount. Desktop keeps the receipt alongside the chat. Below 1100 pixels, navigation and the receipt open as drawers. Enter sends and Shift+Enter inserts a newline. Photo thumbnails illustrate food categories. The catalog supplies no dish photographs.
+
+Visit history lives in page memory. Switching chats keeps the account cart and clears approval controls. A new preview is needed after switching back. The service supplies the latest order, and earlier orders seen during the visit are listed locally. Quantity buttons send a targeted chat request and wait for server state. Tool activity displays only the tool name and outcome with a descriptive label.

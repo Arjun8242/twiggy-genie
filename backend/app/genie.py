@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 from collections import OrderedDict
@@ -10,11 +11,12 @@ from uuid import UUID, uuid4
 import anyio
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field
 
-from backend.app.commerce.schemas import Constraints, Input, Quantity
+from backend.app.commerce.schemas import Constraints, Input, Quantity, Version
 from backend.app.commerce.service import Rejected, _combine
 from backend.app.identity.routes import Authenticated, Database
 
@@ -27,6 +29,7 @@ class ChatInput(Input):
     conversation_id: Annotated[UUID, Field(strict=False)] | None = None
     message_id: Annotated[UUID, Field(strict=False)]
     reply_to: Annotated[UUID, Field(strict=False)] | None = None
+    cart_version: Version | None = None
     text: str = Field(min_length=1, max_length=2000)
 
 
@@ -109,6 +112,7 @@ class Approval:
 @dataclass
 class Conversation:
     owner: UUID
+    session_digest: str = field(repr=False)
     lock: anyio.Lock = field(default_factory=anyio.Lock)
     pending: Approval | None = None
     order_id: str | None = None
@@ -130,7 +134,9 @@ def _named(rows: list[dict], target: str | None) -> list[dict]:
     return exact or [row for row in rows if target in row["name"].casefold()]
 
 
-async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: UUID):
+async def _turn(
+    session, classify, chat: Conversation, body: ChatInput, reply: UUID, emit=None
+):
     trace = []
 
     async def call(name, args=None):
@@ -139,6 +145,8 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
         if not isinstance(data, dict):
             raise HTTPException(502, "Commerce returned an invalid response.")
         trace.append({"tool": name, "outcome": data["outcome"]})
+        if emit:
+            emit({"tool": trace[-1]})
         return data
 
     def say(message, **details):
@@ -165,9 +173,10 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
                 },
             )
             return say(
-                f"Approve a temporary budget of â‚¹{total} for this cart?",
+                f"Approve a temporary budget of ₹{total} for this cart?",
                 approval="budget",
                 total=total,
+                expires_at=details["expires_at"],
             )
         return say(error["message"], code=error["code"])
 
@@ -186,13 +195,18 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
         return await submit_write(*chat.writes[body.message_id][1])
 
     normalized = re.sub(r"[.!]+$", "", body.text.strip().casefold()).strip()
-    if normalized in AFFIRMATIVE:
+    budget = re.fullmatch(r"approve budget ([0-9]{1,5}|100000)", normalized)
+    if budget and (not chat.pending or chat.pending.kind != "budget"):
+        return say("There is no current budget request.")
+    if normalized in AFFIRMATIVE or budget:
         pending = chat.pending
         if pending is None or body.reply_to != pending.turn:
             return say("Which current approval are you replying to?")
         tool = "approve_cart_budget" if pending.kind == "budget" else "place_order"
         args = dict(pending.arguments)
         if pending.kind == "budget":
+            if budget:
+                args["new_ceiling"] = int(budget[1])
             args["idempotency_key"] = body.message_id.hex
         result = await call(tool, args)
         chat.pending = None
@@ -204,7 +218,7 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
                 "second", reply, args | {"challenge_id": value["challenge_id"]}
             )
             return say(
-                f"Confirm again to place the order for â‚¹{value['total']}.",
+                f"Confirm again to place the order for ₹{value['total']}.",
                 approval="second",
                 total=value["total"],
                 expires_at=value["expires_at"],
@@ -224,7 +238,63 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
     if current["outcome"] == "error":
         return failure(current, 0)
     cart = current["result"]
-    intent = await classify(body.text, {"items": cart["items"], "total": cart["total"]})
+    if body.cart_version is not None and cart["version"] != body.cart_version:
+        return say("Your cart changed. Review it before continuing.", code="STALE_CART")
+    # Exact button commands never require model interpretation.
+    command = re.fullmatch(r"(add|remove|replace with) (d[0-9]{4})", normalized)
+    set_qty = re.fullmatch(
+        r"set quantity of (d[0-9]{4}) to ([1-9][0-9]?|100)", normalized
+    )
+    menu = re.fullmatch(r"show menu (r[0-9]{3})", normalized)
+    if menu:
+        result = await call(
+            "get_menu",
+            {
+                "restaurant_id": menu[1].upper(),
+                "filters": {
+                    "constraints": chat.search_constraints.model_dump(mode="json")
+                },
+            },
+        )
+        if result["outcome"] == "error":
+            return failure(result, cart["version"])
+        value = result["result"]
+        dishes = value["dishes"]
+        chat.offered_dishes = {dish["dish_id"] for dish in dishes}
+        return say(
+            "Eligible dishes."
+            if dishes
+            else "No eligible dishes. Try another restaurant.",
+            matches=[
+                {
+                    "restaurant": value["restaurant"],
+                    "matching_dishes": dishes,
+                    "matching_dish_count": len(dishes),
+                    "requires_cart_replacement": cart["restaurant_id"]
+                    not in (None, menu[1].upper()),
+                }
+            ],
+        )
+    if command:
+        intent = Intent(action="add", target=command[2].upper())
+    elif set_qty:
+        intent = Intent(
+            action="quantity", target=set_qty[1].upper(), quantity=int(set_qty[2])
+        )
+    elif normalized == "preview my order":
+        intent = Intent(action="preview")
+    else:
+        try:
+            intent = await classify(
+                body.text, {"items": cart["items"], "total": cart["total"]}
+            )
+        except (HTTPException, httpx.HTTPError, ValueError, KeyError, IndexError):
+            if emit is None:
+                raise
+            return say(
+                "Genie could not interpret this message. Try again.",
+                code="MODEL_UNAVAILABLE",
+            )
     try:
         requested = _combine(
             chat.search_constraints, intent.constraints or Constraints()
@@ -286,7 +356,20 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
             if result["outcome"] == "error"
             else say("Order status.", order=result["result"])
         )
-    if intent.action == "add" and (intent.target or "").upper() in chat.offered_dishes:
+    if command and command[1] == "remove":
+        tool = "edit_cart"
+        args = {"operation": "remove", "dish_id": intent.target}
+    elif command and command[1] == "replace with":
+        tool = "edit_cart"
+        args = {
+            "operation": "replace_cart",
+            "replacement_dish_id": intent.target,
+            "quantity": 1,
+            "constraints": cart["constraints"],
+        }
+    elif command or (
+        intent.action == "add" and (intent.target or "").upper() in chat.offered_dishes
+    ):
         tool = "add_to_cart"
         args = {"dish_id": intent.target.upper(), "quantity": intent.quantity or 1}
     elif intent.action in {"search", "add"}:
@@ -366,7 +449,7 @@ async def _turn(session, classify, chat: Conversation, body: ChatInput, reply: U
     args.update(expected_version=cart["version"], idempotency_key=body.message_id.hex)
     # Keep the exact MCP request until acknowledged, even if the write committed.
     chat.writes[body.message_id] = (
-        (body.text, body.reply_to),
+        (body.text, body.reply_to, body.cart_version),
         (tool, args, cart["constraints"].get("max_total")),
     )
     return await submit_write(*chat.writes[body.message_id][1])
@@ -396,14 +479,21 @@ async def chat_turn(
             if oldest_id is None:
                 raise HTTPException(503, "Genie is busy.")
             del conversations[oldest_id]
-        chat = conversations[conversation_id] = Conversation(owner)
-    if chat.owner != owner:
+        chat = conversations[conversation_id] = Conversation(owner, token.digest)
+    if chat.owner != owner or chat.session_digest != token.digest:
         raise HTTPException(404, "Conversation unavailable.")
     conversations.move_to_end(conversation_id)
+    if "application/x-ndjson" in request.headers.get("accept", ""):
+        return stream_reply(body, request, chat)
+    return await respond(body, request, chat)
+
+
+async def respond(body, request, chat, emit=None):
+    conversation_id = body.conversation_id or body.message_id
     async with chat.lock:
         previous = chat.replies.get(body.message_id) or chat.writes.get(body.message_id)
         if previous is not None:
-            if previous[0] != (body.text, body.reply_to):
+            if previous[0] != (body.text, body.reply_to, body.cart_version):
                 raise HTTPException(409, "Message ID already used.")
             if body.message_id in chat.replies:
                 return previous[1]
@@ -422,7 +512,7 @@ async def chat_turn(
                 endpoint, request.headers["authorization"]
             ) as session:
                 result = await _turn(
-                    session, request.app.state.genie_classifier, chat, body, reply
+                    session, request.app.state.genie_classifier, chat, body, reply, emit
                 )
         except HTTPException:
             raise
@@ -436,5 +526,32 @@ async def chat_turn(
             **result,
         }
         chat.writes.pop(body.message_id, None)
-        chat.replies[body.message_id] = ((body.text, body.reply_to), response)
+        chat.replies[body.message_id] = (
+            (body.text, body.reply_to, body.cart_version),
+            response,
+        )
         return response
+
+
+def stream_reply(body, request, chat):
+    events = asyncio.Queue()
+
+    async def produce():
+        try:
+            result = await respond(body, request, chat, events.put_nowait)
+            events.put_nowait({"result": result})
+        except HTTPException as error:
+            events.put_nowait({"error": error.detail, "status": error.status_code})
+        finally:
+            events.put_nowait(None)
+
+    async def lines():
+        # Finish a disconnected turn under the conversation lock for same-ID replay.
+        request.app.state.chat_tasks.start_soon(produce)
+        yield '{"started":true}\n'
+        while (event := await events.get()) is not None:
+            yield dumps(event) + "\n"
+
+    return StreamingResponse(
+        lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
+    )

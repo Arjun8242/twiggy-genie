@@ -2,6 +2,15 @@
 !Dockerfile
 !pyproject.toml
 !alembic.ini
+!frontend/
+!frontend/*.html
+!frontend/*.js
+!frontend/*.css
+!frontend/fonts/
+!frontend/fonts/**
+!frontend/public/
+!frontend/public/images/
+!frontend/public/images/**
 !backend/
 !backend/**
 backend/**/__pycache__/

@@ -189,6 +189,20 @@ A temporary Cloudflare Quick Tunnel exposed a loopback Uvicorn process backed by
 
 Render's planner required the SQL database identifier `twiggy_genie` and provisioned it as `twiggy_genie_jcje` in the `twiggy-genie-db` instance. The service receives the generated database URL from the Blueprint. **55 regression tests passed** on disposable PostgreSQL. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
 
+## Web chat
+
+With the seeded backend running, open http://127.0.0.1:8000/ and create an account. Set GROQ_API_KEY on the server for free-text requests. The static UI shares the API origin and needs no separate build. Use one worker. The tab holds the bearer, conversation ID and any unacknowledged turn in session storage. Sign out to revoke the bearer and clear this state. Use HTTPS outside localhost.
+
+For the browser tests, point DATABASE_URL at disposable PostgreSQL. With Edge installed, run the following in PowerShell.
+
+~~~powershell
+python -m pip install -e '.[test,browser]'
+$env:TWIGGY_BROWSER = 'msedge'
+python -m pytest -q test/test_web.py
+~~~
+
+Alternatively install Playwright Chromium with `python -m playwright install chromium` and leave TWIGGY_BROWSER unset. The browser suite uses real loopback HTTP and authenticated MCP with a controlled classifier. Set TWIGGY_LIVE_GROQ=1 to use live inference for the reference checkout. The separate high-value test deliberately pauses classification to verify streaming.
+
 ## Run tests
 
 ### Genie controller

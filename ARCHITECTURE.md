@@ -1,12 +1,12 @@
 # Twiggy Genie | Proposed architecture
 
-**Status** — The FastAPI and PostgreSQL catalog foundation is implemented. The remaining components are planned. The competition allows any stack according to the supplied specification. Verify interface and scoring obligations against the original brief (not in the repository). See [PLAN.md](docs/PLAN.md) for verification evidence.
+**Status** — The FastAPI service, authenticated MCP tools, Genie controller and same-origin web UI are implemented. The competition allows any stack according to the supplied specification. Verify interface and scoring obligations against the original brief (not in the repository). See [PLAN.md](docs/PLAN.md) for verification evidence.
 
 ## System boundaries
 
 ~~~mermaid
 flowchart TD
-    W["Next.js chat and cart"] --> G["Genie controller"]
+    W["Same-origin web chat and cart"] --> G["Genie controller"]
     G <--> L["Tool-calling LLM"]
     G --> M["Authenticated Streamable HTTP /mcp"]
     X["External MCP client"] --> M
@@ -19,7 +19,7 @@ flowchart TD
     E --> W
 ~~~
 
-Begin with a modular Python application using FastAPI, the official MCP SDK, SQLAlchemy, Alembic and PostgreSQL. Use a separate Next.js TypeScript UI. Gemini is the initial model option. The default agent implementation is a small explicit state machine; adopt LangGraph only when actual workflow/evaluation needs warrant it. Use structured SQL and deterministic filters for the 3,000-dish catalog. Defer vector search, separate commerce microservices, Redis and external queuing unless a measured need emerges.
+Begin with a modular Python application using FastAPI, the official MCP SDK, SQLAlchemy, Alembic and PostgreSQL. FastAPI serves the HTML, CSS and JavaScript from frontend/. The browser posts authenticated chat turns, consumes newline-delimited JSON events and refreshes the owner snapshot after user actions, on reconnect and on tab focus. Visible tabs poll every ten seconds only while displaying an approval or tracking a nonterminal order. Groq classifies free-text intents. The default agent implementation is a small explicit state machine; adopt LangGraph only when actual workflow/evaluation needs warrant it. Use structured SQL and deterministic filters for the 3,000-dish catalog. Defer vector search, separate commerce microservices, Redis and external queuing unless a measured need emerges.
 
 Genie calls the same authenticated MCP endpoint as external clients using a per-user server-side client. Keep catalog, cart, policy, checkout and fulfillment decisions in shared services. Limit REST to authentication, profiles, chat, necessary read projections and optional order streams as defined in [Contracts](docs/CONTRACTS.md). Avoid duplicate public commerce mutation adapters. Use domain errors independent of transport. The web chat exposes redacted tool summaries and owner-authorized cart and receipt data.
 

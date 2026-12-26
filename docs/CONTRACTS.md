@@ -167,10 +167,12 @@ The evaluation token endpoint and exact MCP route are the stated competition int
 | POST /api/auth/signup, POST /api/auth/login, POST /api/auth/logout | Account and token lifecycle. |
 | GET /api/profile, PATCH /api/profile | Owner profile and destination management; affected previews invalidated. |
 | POST /api/chat | Authenticated chat, conversational events and redacted tool summaries. |
-| GET /api/chat/{conversation_id} | Recover authorized conversation and cart snapshot. |
+| GET /api/state | Owner cart, profile revision and latest persisted order tracking. Optional conversation_id returns the active approval reply ID only for its original login session. |
 | GET /api/orders/{order_id}/events | Owner-scoped order event stream if pushed updates are implemented. |
 
 Milestone 6 implements POST /api/chat with a UUID message_id, text, and optional conversation_id and reply_to UUIDs. The first response returns the conversation_id and each response has a reply_id. For a standalone affirmative, send reply_to equal to the current approval response's reply_id. Budget, order preview and high-value second approval each use a distinct reply_id. Retrying a completed message with the same ID and input returns its saved result. Commerce runs through authenticated MCP. Tool summaries expose the tool name and outcome. Conversation state is bounded, process-local and intended for the single-worker backend.
+
+Milestone 7 adds optional cart_version to chat messages and binds conversations to the issuing login session. Accept: application/x-ndjson requests stream a start event, tool name and outcome events, then a result or error. Ordinary JSON clients retain the original response. A browser retries an interrupted turn with the same message ID, text, version and reply target. Only a current approval in the owner snapshot enables a decision. On reload, recover the cart and latest order and require a fresh preview if no interrupted message is being recovered. A budget response may specify an explicit temporary ceiling with "Approve budget N" tied to the budget prompt. It never authorizes checkout.
 
 Any read-only frontend projection uses shared services or MCP, with equivalent eligibility and authorization. Use 401 for invalid credentials, 404 for inaccessible resources, 409 for stale versions/lifecycle conflicts, 422 for malformed input or disallowed cart contents, and 429 for abuse throttling. Authenticated browser routes use request protections appropriate to the chosen token/session transport, including CSRF protection for cookie-authenticated writes and explicit allowed origins.
 
