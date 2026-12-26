@@ -221,7 +221,7 @@ $env:TWIGGY_LIVE_GROQ = '1'
 
 ## Deployment & Hosted Qualification
 
-The [Render Blueprint](render.yaml) provisions an unprivileged Docker web service (`backend.deploy`) and a private PostgreSQL 17 instance in Singapore. On startup, `backend.deploy` acquires a PostgreSQL advisory lock, runs `alembic upgrade head`, verifies/seeds the catalog, disables Uvicorn access logs, and starts serving on `PORT`.
+The [Render Blueprint](render.yaml) runs the Docker web service in Singapore. Supply `DATABASE_URL` and `GROQ_API_KEY` through Render's environment settings. The release uses a dedicated Neon PostgreSQL 17 database in Singapore. Use a direct TLS connection because `backend.deploy` holds a session-level advisory lock while it migrates and seeds or verifies the catalog. It then starts Uvicorn on `PORT` with access logs disabled. Keep development and test databases separate from the release database.
 
 Verify any public HTTPS deployment from an external process using the official MCP SDK qualifier:
 
