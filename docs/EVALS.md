@@ -1,6 +1,6 @@
 # Evaluation and regression plan
 
-**Status** — The dataset audit and Milestone 1 PostgreSQL catalog regression suite are complete. See [PLAN.md](PLAN.md) for measured results and review follow-up. Commerce, real MCP and live-model evaluations are planned.
+**Status** — Milestones 1–8 evaluation suites (deterministic PostgreSQL, real MCP, and live 40-intent Groq evaluations plus supplementary injection/MCP checks) are implemented and measured. See [PLAN.md](PLAN.md) and [README.md](../README.md#live-evaluations-milestone-8) for recorded results, fixture conflicts, and before/after regression evidence.
 
 ## Three verification suites
 

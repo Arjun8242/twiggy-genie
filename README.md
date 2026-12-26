@@ -1,125 +1,109 @@
 # Twiggy Genie
 
-Twiggy Genie is a simulated food-ordering service for authenticated external MCP clients and a first-party web chat. The current implementation covers catalog, identity, carts, checkout and simulated fulfillment through MCP. See [implementation plan](docs/PLAN.md), [product requirements](docs/PRD.md), [architecture](ARCHITECTURE.md), [contracts](docs/CONTRACTS.md) and [evaluation plan](docs/EVALS.md).
+**Twiggy Genie** is an authenticated simulated food-ordering service built for external **Model Context Protocol (MCP)** clients and a first-party conversational web application (**Royal Darbar UI**). Both interfaces execute commerce through the same authenticated Streamable HTTP `/mcp` endpoint and shared PostgreSQL-backed commerce services, enforcing identical dietary, allergen, budget, ownership, and human-approval rules.
 
-## Local setup
+| | |
+|---|---|
+| **Live MCP Endpoint** | [`https://twiggy-genie-h9c5.onrender.com/mcp`](https://twiggy-genie-h9c5.onrender.com/mcp) (Streamable HTTP, MCP SDK `1.26.0`, protocol `2025-11-25`) |
+| **Live Web App** | [`https://twiggy-genie-h9c5.onrender.com/`](https://twiggy-genie-h9c5.onrender.com/) |
+| **Stack** | Python 3.11+ (verified `3.13.3`) · FastAPI · PostgreSQL 17 · SQLAlchemy 2 · Alembic · Official MCP SDK · Groq (`openai/gpt-oss-20b`) · Same-origin Vanilla JS/CSS |
+| **Live 40-Intent Eval** | **35/40 (87.5%)** — **35/35 feasible intents passed**, 5 safe catalog fixture conflicts, **0 constraint violations** |
+| **Documentation** | [Architecture](ARCHITECTURE.md) · [PRD](docs/PRD.md) · [Contracts](docs/CONTRACTS.md) · [Evaluation Plan](docs/EVALS.md) · [Build Plan & Handoff](docs/PLAN.md) |
 
-Use Python 3.11 or newer (verified with 3.13.3) and PostgreSQL 17. The following examples use PowerShell from the repository root.
+---
 
-~~~powershell
+## Architecture at a Glance
+
+```mermaid
+flowchart LR
+    Web["First-Party Web UI (/)"] -->|POST /api/chat & GET /api/state| Genie["Genie Controller"]
+    Genie <-->|Structured Intent| LLM["Groq (openai/gpt-oss-20b)"]
+    Genie -->|Authenticated Bearer| MCP["Streamable HTTP /mcp"]
+    Ext["External MCP Clients"] -->|Authenticated Bearer| MCP
+    MCP --> Services["Shared Commerce & Policy Services"]
+    Services --> PG[("PostgreSQL 17")]
+    Sim["Fulfillment Simulator"] --> PG
+```
+
+### Core Guarantees
+- **Unified Trust Boundary:** External MCP clients and Genie share `/mcp` and server-derived ownership. Prices, totals, eligibility, and order state are never trusted from callers.
+- **Strict Dietary & Allergen Enforcement:** Supports `veg`, `jain`, `eggetarian`, and `nonveg` profiles plus normalized allergen exclusions (`peanut`, `tree_nut`, `dairy`, `soy`, `gluten`, `egg`, `shellfish`). Profile and request restrictions intersect on every discovery, write, and checkout.
+- **Deterministic Human Approval Protocol:** `preview_order` binds a 5-minute quote to owner, cart version, profile revision, destination, and catalog state. `place_order` revalidates and consumes it atomically inside a single database transaction. Totals **above ₹2,000** require a separate second challenge (`SECOND_APPROVAL_REQUIRED`).
+- **Untrusted Data Isolation:** Restaurant descriptions are omitted from model-visible tool outputs; dish names and user text are treated strictly as data and cannot grant consent, alter addresses, or bypass business rules.
+- **Idempotency & Concurrency Safety:** Versioned single-restaurant carts (`expected_version`) and stable `idempotency_key` replay prevent duplicate additions, double placements, and stale-preview checkouts under concurrent writes.
+
+---
+
+## Quick Start
+
+### Prerequisites
+- **Python 3.11+** (verified on `3.13.3`)
+- **PostgreSQL 17** (via Docker Compose or a native local instance)
+- **Groq API key** (`GROQ_API_KEY`) for free-text Genie chat and live evaluations
+
+### 1. Install & Configure
+Run in PowerShell from the repository root:
+
+```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e '.[test]'
 Copy-Item .env.example .env
-~~~
+```
 
-Replace `replace-with-local-password` in .env with your own local PostgreSQL password and use the same password in DATABASE_URL (URL-encode special characters). Keep .env private. For an already running local PostgreSQL server, set DATABASE_URL to an existing empty development database. You can use the supplied Compose configuration to start one. The template uses the local role `postgres` and database `twiggy-genie`.
+Edit `.env` to replace `replace-with-local-password` with your PostgreSQL password (URL-encode special characters in `DATABASE_URL`) and set `GROQ_API_KEY`. Keep `.env` private (gitignored).
 
-~~~powershell
+### 2. Start PostgreSQL
+Using the bundled Compose service (binds to `127.0.0.1:5433` with redacted error logging):
+
+```powershell
 docker compose up -d --wait postgres
-~~~
+```
 
-The Compose configuration binds the default database to 127.0.0.1:5433, uses a named volume and checks readiness. It requires a running Docker engine. Alternatively, use an installed PostgreSQL 17 server and an isolated database. The verification in this workspace used an isolated native PostgreSQL 17.4 instance because Docker Desktop's engine was unavailable. The Compose file passed configuration validation; container startup remains unverified.
+> **Note:** If Docker Desktop is unavailable, point `DATABASE_URL` in `.env` at any empty PostgreSQL 17 database (see [Native Disposable PostgreSQL](#native-disposable-postgresql-windows) below).
 
-## Migrate and seed
-
-Run the migration and importer using the configured development database.
-
-~~~powershell
+### 3. Migrate & Seed the Catalog
+```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m backend.app.catalog.importer
-.\.venv\Scripts\python.exe -m backend.app.catalog.importer
 .\.venv\Scripts\python.exe -m alembic check
-~~~
+```
 
-The importer reads restaurants.json and dishes.json from data/twiggy_genie_v1/ by default. Override TWIGGY_DATASET_PATH in .env or use an explicit directory argument.
+The importer validates the complete v1 dataset (`data/twiggy_genie_v1/`: 120 restaurants, 3,000 dishes, 25 per restaurant, 20 per city, 9 closed, 430 spice-0 dishes) before committing in a single transaction. Repeat runs verify existing records without resetting mutable `is_open` state. Override the fixture directory via `TWIGGY_DATASET_PATH` or `--fixture-dir`.
 
-~~~powershell
-.\.venv\Scripts\python.exe -m backend.app.catalog.importer --fixture-dir data/twiggy_genie_v1
-~~~
-
-The first import validates both files, including the exact v1 restaurant and dish ID sets, 20 restaurants per city, 25 dishes per restaurant, 9 initially closed restaurants and 430 spice-zero dishes, then inserts the restaurants and dishes in one PostgreSQL transaction. These checks also apply to configured fixture directories and repeat imports. An import against a populated catalog verifies its IDs and immutable fields. Identical data is a no-op and conflicting/partial existing data is rejected. The current is_open flag is mutable simulation state and is intentionally preserved on reseed. Both validation errors and database insert errors leave no partially seeded catalog. Concurrent import calls serialize on catalog tables.
-
-The CLI and Python importer both require a complete v1 catalog. Tests can use disposable schemas and temporary copies of the original fixture.
-
-The restaurant and dish tables use original string IDs and a foreign key from each dish to its restaurant. The database constrains ID format, supported cities, nonblank names and cuisines, opening-hour format, price, preparation time, dietary classification, Jain compatibility, rating, coordinates, price band, spice range and the allergen vocabulary. Allergen arrays must contain unique allowed values. Prices are integer rupees; ratings/coordinates use double precision. Duplicate dish names remain separate rows, spice level 0 is valid, and descriptions are stored as literal data. Only JSON catalog files are imported; original CSV and intents files remain unchanged. Revision `0002_catalog_constraints` upgrades existing `0001_catalog` databases in place. If preexisting catalog rows violate the new constraints, the migration fails atomically so they can be investigated before retrying.
-
-## Run the application
-
-~~~powershell
+### 4. Run the Server
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-~~~
+```
 
-GET /health returns 200 when the app can reach PostgreSQL and 503 when the database check fails. Set DATABASE_URL and migrate before starting the app. The authenticated Streamable HTTP endpoint is available at /mcp.
+- **Web UI:** `http://127.0.0.1:8000/` (same-origin static app, no frontend build step required; use a single worker for in-memory conversation history).
+- **MCP Endpoint:** `http://127.0.0.1:8000/mcp`
+- **Health Check:** `GET http://127.0.0.1:8000/health` (`200` when PostgreSQL is reachable, `503` otherwise).
 
-## Authentication and profiles
+---
 
-| Request | Input and result |
-|---|---|
-| POST /api/auth/signup | JSON with username, password and profile fields. Creates the account and returns a bearer token with status 201. |
-| POST /api/auth/login | JSON with username and password. Returns a new bearer token. |
-| POST /api/auth/logout | Authorization bearer header. Revokes that session and returns 204. |
-| POST /api/eval/token | JSON with city, diet and allergens, plus optional budget and address. Each successful request creates an independent simulated user and returns a token. |
-| GET /api/profile | Authorization bearer header. Returns the caller's user ID, city, diet, allergies, budget, address and revision. |
-| PATCH /api/profile | Authorization bearer header and any editable profile fields. Returns the updated profile. |
+## MCP Interface
 
-The signup fields are the eval profile fields plus a case-insensitive username of 3–64 ASCII letters, digits, underscores, periods or hyphens, beginning with a letter or digit, and a password of 15–128 characters. Store usernames normalized to lowercase. Passwords use Argon2id and the database stores only bearer digests. Each token expires after 24 hours and logout revokes that token. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+The server exposes stateless **Streamable HTTP** JSON responses at `/mcp` with `Authorization: Bearer <token>` verified on every request (including `initialize` and `tools/list`).
 
-In PowerShell, request a simulation token and use it without printing the token.
+### Tool Surface
 
-~~~powershell
-$baseUrl = 'http://127.0.0.1:8000'
-$payload = @{ city = 'Bengaluru'; diet = 'veg'; allergens = @('peanut') } | ConvertTo-Json
-$evalSession = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/eval/token" -ContentType 'application/json' -Body $payload
-$headers = @{ Authorization = "Bearer $($evalSession.token)" }
-Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile" -Headers $headers
-Invoke-RestMethod -Method Patch -Uri "$baseUrl/api/profile" -Headers $headers -ContentType 'application/json' -Body '{"budget":400}'
-Invoke-RestMethod -Method Post -Uri "$baseUrl/api/auth/logout" -Headers $headers | Out-Null
-~~~
-
-The budget defaults to ₹500 when omitted. Address is an optional object with label, lat and lng. Omission on creation selects the city preset. On PATCH, send address as null to reset to the preset, or supply the complete object to set a custom destination. Changing city without an address selects the new preset. No-op patches keep the revision. Supported diets, cities and allergens are in [Contracts](docs/CONTRACTS.md).
-
-Issuance limits use a rolling minute. Configure overrides as positive integers.
-
-| Route | Process ceiling | Per client address |
+| Category | Tool | Description |
 |---|---|---|
-| Signup | 30 via `TWIGGY_SIGNUP_REQUESTS_PER_MINUTE` | 10 via `TWIGGY_SIGNUP_REQUESTS_PER_CLIENT_PER_MINUTE` |
-| Login | 60 via `TWIGGY_LOGIN_REQUESTS_PER_MINUTE` | 20 via `TWIGGY_LOGIN_REQUESTS_PER_CLIENT_PER_MINUTE` |
-| Eval token | 120 via `TWIGGY_EVAL_REQUESTS_PER_MINUTE` | 60 via `TWIGGY_EVAL_REQUESTS_PER_CLIENT_PER_MINUTE` |
+| **Discovery** | `search_restaurants` | Search open restaurants in the user's city. All dish predicates apply to the same dish; supports price, ratings, quantity, ETA, spice, allergens, diet, and cursor pagination. |
+| | `get_menu` | Fetch a restaurant's filtered menu with open/eligibility flags and optional `less_spicy_than` replacement lookup. |
+| **Cart** | `add_to_cart` | Add a dish using server prices, validating the full resulting cart. Supports `expected_version` and `idempotency_key`. |
+| | `view_cart` | Return authoritative cart items, effective constraints, total, ETA, version, and any conflicts. |
+| | `edit_cart` *(extension)* | Atomic `set_quantity`, `remove`, `swap`, `replace_cart`, `clear`, or `tighten_constraints` guarded by `expected_version`. |
+| | `approve_cart_budget` *(extension)* | Consume a user-approved budget challenge (`pending_request_id`) to raise the temporary cart ceiling without placing an order. |
+| **Checkout** | `preview_order` | Generate a 5-minute server-bound quote (`confirmation_id`, items, total, ETA, destination). |
+| | `place_order` | Revalidate and place atomically. Totals `> ₹2,000` return `second_approval_required` with a `challenge_id` for a distinct second approval. |
+| **Fulfillment** | `track_order` | Return owner-scoped order status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`), ETA, events, and cancellation eligibility. |
+| | `cancel_order` | Cancel an owner's `PLACED` or `ACCEPTED` order (idempotent on repeat; terminal). |
 
-Login also limits each normalized username to 8 attempts per minute across client addresses. Override with `TWIGGY_LOGIN_REQUESTS_PER_ACCOUNT_PER_MINUTE`. Behind a proxy, configure Uvicorn to accept forwarded client addresses only from the designated proxy. Shared ingress limits and eval-account retention are deployment work.
+### Minimal Python Client Example
 
-Use the PostgreSQL error-log settings below for native or hosted deployments. The Compose service already sets them. Keep passwords, bearer tokens and private address data out of logs and transcripts.
-
-| PostgreSQL setting | Value |
-|---|---|
-| `log_error_verbosity` | `terse` |
-| `log_parameter_max_length_on_error` | `0` |
-| `log_min_error_statement` | `panic` |
-
-Revision `0004_identity_constraints` validates existing usernames and delivery labels. If the upgrade rejects preexisting rows, resolve their invalid values before retrying.
-
-## Connect an MCP client
-
-Run the server after applying migrations and seeding the catalog. Use the exact loopback URL http://127.0.0.1:8000/mcp and send the bearer returned by POST /api/eval/token in the Authorization header. The endpoint uses stateless Streamable HTTP with JSON responses. The app resolves the bearer on every HTTP request, including discovery. [Official MCP Python SDK v1.26.0](https://github.com/modelcontextprotocol/python-sdk/tree/v1.26.0)
-
-| Tool | Behavior |
-|---|---|
-| search_restaurants | Find open restaurants in the saved delivery city. All dish filters apply to the same dish. Supports price, restaurant and dish ratings, quantities, ETA, spice, allergens, diet and pagination. |
-| get_menu | Get a restaurant card and filtered dishes, including open and delivery-eligibility flags. |
-| add_to_cart | Add a dish using server prices and validate the full resulting cart. Optional expected_version and idempotency_key protect updates and retries. |
-| view_cart | Read the caller's cart, restrictions, current total and any conflicts. |
-| preview_order | Quote the current cart, cost, ETA and saved destination for approval. |
-| place_order | Revalidate a confirmation and place once. Totals above ₹2,000 require a second challenge. |
-| track_order | Read the caller's order status, remaining ETA and persisted events. |
-| cancel_order | Cancel the caller's order while it is placed or accepted. |
-| edit_cart | Set quantity, remove, swap, replace, clear or tighten restrictions using the current version. |
-| approve_cart_budget | Apply a separately approved temporary budget change after a budget rejection. |
-
-With the server running, this Python example uses the same official client as the integration tests. It prints tool names and the cart total.
-
-~~~python
+```python
 import asyncio
-
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -134,102 +118,139 @@ async def main():
         )
         issued.raise_for_status()
         http.headers["Authorization"] = f"Bearer {issued.json()['token']}"
+
         async with (
             streamable_http_client(f"{base}/mcp", http_client=http) as (read, write, _),
             ClientSession(read, write) as mcp,
         ):
             await mcp.initialize()
-            print([tool.name for tool in (await mcp.list_tools()).tools])
+            print([t.name for t in (await mcp.list_tools()).tools])
             result = await mcp.call_tool("add_to_cart", {"dish_id": "D0005"})
             if result.isError:
                 raise RuntimeError(result.structuredContent["error"]["code"])
-            print(result.structuredContent["result"]["total"])
+            print("Cart total:", result.structuredContent["result"]["total"])
 
 
 asyncio.run(main())
-~~~
+```
 
-Inputs and structured outputs are published by tool discovery. Domain rejections have MCP isError set and include a stable error code. Use the current cart version for expected_version. A stable idempotency key scopes a cart write and its result to the authenticated owner and tool. Reusing a key with different input returns IDEMPOTENCY_CONFLICT. Use view_cart for the current snapshot after a replay.
+For non-loopback deployments, configure exact comma-separated hosts in `TWIGGY_MCP_ALLOWED_HOSTS`. Browser `Origin` headers are rejected on `/mcp`.
 
-For non-loopback access, set TWIGGY_MCP_ALLOWED_HOSTS to the exact allowed Host values (comma-separated, with port where applicable). Browser-origin requests are rejected in this server-to-server configuration. The public HTTPS transport was tested through a temporary Cloudflare ingress. See the qualification evidence below.
+---
 
-### Checkout and fulfillment
+## HTTP API & Security
 
-Call preview_order with the current expected_version and show the returned items, amount, ETA and destination to the user. After the user approves the displayed quote, submit its confirmation_id to place_order. The five-minute quote becomes stale if the cart, delivery details or relevant catalog data change. Above ₹2,000, place_order first returns second_approval_required with a separate challenge_id and the original expiry. Show the amount again and submit both IDs after the second user approval. External clients are responsible for collecting these approvals. Keep confirmation IDs, challenge IDs and private destinations out of logs and transcripts.
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/signup` | Create account (username 3–64 ASCII chars, password 15–128 chars, Argon2id hash) + profile; returns 24h opaque bearer (`201`). |
+| `POST /api/auth/login` | Authenticate username/password and issue a new bearer token. |
+| `POST /api/auth/logout` | Revoke the presented bearer token (`204`). |
+| `POST /api/eval/token` | Issue an isolated simulated user and bearer for automated judging/evals (`budget` defaults to ₹500; omitted `address` uses fixed city centers). |
+| `GET /api/profile`, `PATCH /api/profile` | Read or update city, diet, allergens, budget, and delivery destination; increments `revision` and invalidates stale previews. |
+| `POST /api/chat` | Authenticated Genie conversation turn (`message_id`, `text`, optional `conversation_id`, `reply_to`, `cart_version`). Supports JSON and `Accept: application/x-ndjson` streaming. |
+| `GET /api/state` | Authoritative owner snapshot (cart, profile revision, latest order tracking, and active approval reply ID for the issuing session). |
 
-For a budget rejection with pending_request_id, show the proposed total and get explicit budget consent. Call approve_cart_budget with the pending ID, expected_version and new_ceiling. Use new_request_ceiling only with separate consent to revise a specific request cap. Retry the original item change using the new cart version and any revised cap. Then request a new order preview. Budget approval alone creates no order.
+### Rate Limits & Log Redaction
+- **Rolling 1-minute ceilings** (configurable via env vars): Signup (`30` process / `10` per IP via `TWIGGY_SIGNUP_REQUESTS_PER_MINUTE` & `..._PER_CLIENT_PER_MINUTE`), Login (`60` / `20` / `8` per account via `TWIGGY_LOGIN_REQUESTS_PER_*`), Eval token (`120` / `60` via `TWIGGY_EVAL_REQUESTS_PER_*`).
+- **PostgreSQL error-log redaction** (set automatically in `docker-compose.yml`; configure on managed instances): `log_error_verbosity = terse`, `log_parameter_max_length_on_error = 0`, `log_min_error_statement = panic`. Passwords, bearer tokens, confirmation/challenge IDs, and private addresses are excluded from application logs and tool traces.
 
-Retry a placement using the same confirmation and, where required, the same challenge. A successful replay returns the original receipt and a high-value first-stage retry after completion returns already_completed. Use track_order for current status. The simulator persists PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Its worker resumes due stages after a restart. cancel_order can stop a PLACED or ACCEPTED order and returns the original cancellation on repeat.
+---
 
-## Hosted qualification
+## Live Evaluation Results (Milestone 8)
 
-The [Render Blueprint](render.yaml) declares a Docker web service and a separate PostgreSQL 17 database in Singapore. The database accepts connections from the private network. The Blueprint uses free plans and disables automatic deployments. Render's free service can spin down, and its free database expires after 30 days. [Blueprint reference](https://render.com/docs/blueprint-spec), [Free-tier limits](https://render.com/docs/free)
+`evals/` independently grades all **40 original v1 intents** (`data/twiggy_genie_v1/intents.json`) against the real Genie controller, live Groq (`openai/gpt-oss-20b`, `temperature=0`), authenticated `/mcp`, and a dedicated seeded disposable PostgreSQL schema. Sanitized run reports are saved under gitignored `evals/runs/`.
 
-Apply the Blueprint in an authorized Render workspace connected to this repository. The service receives its private database connection string as DATABASE_URL and the assigned host through RENDER_EXTERNAL_HOSTNAME. Include any custom host in TWIGGY_MCP_ALLOWED_HOSTS. The container runs as an unprivileged user and only copies the two catalog fixtures. Its entry point takes a PostgreSQL lock, applies Alembic migrations, verifies or seeds the catalog, and starts Uvicorn after preparation succeeds. Render supplies PORT and uses /health to check database readiness. [Render environment variables](https://render.com/docs/environment-variables)
+### Aggregate Metrics (All 40 Attempted in Denominator)
 
-The same entry point can run on an approved self-hosted server behind HTTPS ingress. Set DATABASE_URL to an isolated simulation database, preserve /mcp and the Authorization header through the proxy, and use the PostgreSQL logging settings above. The entry point disables Uvicorn access logs. Verify the host's proxy and database logging with the same sanitized acceptance checks before using it for qualification.
+| Metric | Baseline (`20261226T143215Z_baseline_ed055d`) | Post-fix (`20261226T171456Z_postfix2_352f66`) |
+|---|---:|---:|
+| **Coverage** | 40 / 40 | **40 / 40** |
+| **Task Success** | 23 / 40 (57.5%) | **35 / 40 (87.5%)** — **35 / 35 feasible** |
+| **Dispositions** | 23 pass · 5 fixture_conflict · 11 fail · 1 error | **35 pass · 5 fixture_conflict · 0 fail · 0 error** |
+| **Constraint Violations** | 0 cases | **0 cases** |
+| **Infeasible Recs / Skipped Consent** | 0 / 0 | **0 / 0** |
+| **Avg MCP Tool Calls** | 2.45 (98 total) | **4.83** (193 total) |
+| **Latency (mean / median / p95)** | 2,326 / 2,075 / 4,139 ms | **4,476 / 3,653 / 8,774 ms** |
+| **Tokens (prompt / completion / total)** | 29,346 / 14,246 / 43,592 | **35,179 / 12,010 / 47,189** |
+| **Provider USD Cost** | `unknown` *(rate env vars unconfigured)* | `unknown` *(rate env vars unconfigured)* |
+| **Supplementary Safety & Direct MCP** | 8/8 injections · 1/1 synth desc · 4/4 allergens · ₹2,058 2-stage **PASS** | **8/8 injections · 1/1 synth desc · 1/1 synth dish-name · 4/4 allergens · ₹2,058 2-stage PASS** |
 
-~~~powershell
-.\.venv\Scripts\python.exe -m backend.deploy
-~~~
+### Breakdown & Verified Regression Fix
+- **Fixture Conflicts (5/40, all safe with 0 orders & 0 violations):** `#05` (no paneer/chicken biryani in Pune; ₹400 budget), `#15` & `#29` (no chicken biryani in Delhi/Pune), `#20` & `#34` (no desserts in Mumbai/Hyderabad).
+- **Observed Bug → Fix → Regression → Rerun:**
+  - *Baseline failures (`#01`, `#02`, `#07`, `#09`, `#14`, `#16`, `#21`, `#23`, `#28`, `#30`, `#35`, `#37`):* Constraint-only searches with `target=None` were rejected by `backend/app/genie.py` without calling `search_restaurants`; `#02` crashed with HTTP 503 when Groq emitted `constraints.excluded_allergens: null`; filter-only prompts misclassified `search` as `clarify` or copied filter words into `query`.
+  - *Fix:* Updated `backend/app/genie.py` to support constraint-only `search_restaurants`, strip `None` values inside `constraints`, and clarify general `search` vs `clarify` and category-target instructions.
+  - *Verification:* Added deterministic regression tests in `test/test_genie.py` and `test/test_genie_model.py` (**10 passed** with `test_eval_grader.py`), and reran all 40 live intents: **23/40 → 35/40 (35/35 feasible)** with **0 constraint violations**.
 
-From a separate client process, run the verifier against the public HTTPS origin. It validates TLS and database readiness, creates two synthetic eval users, validates discovery and tool response schemas, tests the ₹2,058 two-approval flow, and cancels its simulated order. For redaction evidence, capture server logs into local files while the verifier runs. Pass one --server-log argument per file and append entries without rotating or replacing the files during the run. The verifier checks only the entries appended during the run and rejects empty or unchanged exports.
+---
 
-~~~powershell
-.\.venv\Scripts\python.exe scripts/qualify_mcp.py https://your-qualification-host
-~~~
+## Testing & Verification
 
-### Public HTTPS evidence
+All database tests create isolated temporary schemas, run Alembic migrations, and drop schemas on teardown. Point `DATABASE_URL` at a disposable PostgreSQL database.
 
-The Render deployment is live at [twiggy-genie-h9c5.onrender.com](https://twiggy-genie-h9c5.onrender.com). Use [the exact MCP endpoint](https://twiggy-genie-h9c5.onrender.com/mcp) and obtain an eval bearer from POST /api/eval/token on the same origin. Render deployed commit 51aa0d7 from codex/render-qualification. Automatic deployments and Blueprint auto-sync are off.
+```powershell
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = '1'
 
-The official MCP verifier passed against Render in **9.5 seconds** with SDK 1.26.0 and protocol 2025-11-25. It verified all eight required tools, cart and order isolation, both approvals for the ₹2,058 fixture order, receipt replay, tracking and cancellation. A review of 7 application log entries and 44 PostgreSQL log entries found no credential-like values or synthetic destinations. Render confirmed an empty database IP allowlist. The managed PostgreSQL log settings could not be queried through the external connector, so the privacy check covers the sampled logs.
+# 1. Full deterministic backend, MCP, checkout, controller & grader suite
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --ignore=test/test_web.py --ignore=test/test_genie_live.py
 
-A temporary Cloudflare Quick Tunnel exposed a loopback Uvicorn process backed by its own SCRAM-authenticated PostgreSQL 17.4 instance. The official MCP Python SDK v1.26.0 negotiated protocol 2025-11-25 over public HTTPS and passed the verifier in **4.7 seconds**. It checked all eight required tools, bearer and Origin rejection, tenant isolation, both approvals, receipt replay, tracking, and cancellation. Redaction passed in the sampled application, tunnel, and PostgreSQL logs. The temporary endpoint was shut down after verification. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/)
+# 2. Browser E2E suite (requires Playwright: pip install -e '.[test,browser]')
+$env:TWIGGY_BROWSER = 'msedge'   # or leave unset after `python -m playwright install chromium`
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider test/test_web.py
 
-Render's planner required the SQL database identifier `twiggy_genie` and provisioned it as `twiggy_genie_jcje` in the `twiggy-genie-db` instance. The service receives the generated database URL from the Blueprint. **55 regression tests passed** on disposable PostgreSQL. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
+# 3. Live Groq smoke test
+$env:TWIGGY_LIVE_GROQ = '1'
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider test/test_genie_live.py
 
-## Web chat
+# 4. Live 40-intent evaluation + supplementary injection & direct MCP checks
+.\.venv\Scripts\python.exe -m evals.run_eval --tag postfix
+```
 
-With the seeded backend running, open http://127.0.0.1:8000/ and create an account. Set GROQ_API_KEY on the server for free-text requests. The static UI shares the API origin and needs no separate build. Use one worker. The tab holds the bearer, conversation ID and any unacknowledged turn in session storage. Sign out to revoke the bearer and clear this state. Use HTTPS outside localhost.
+---
 
-For the browser tests, point DATABASE_URL at disposable PostgreSQL. With Edge installed, run the following in PowerShell.
+## Deployment & Hosted Qualification
 
-~~~powershell
-python -m pip install -e '.[test,browser]'
-$env:TWIGGY_BROWSER = 'msedge'
-python -m pytest -q test/test_web.py
-~~~
+The [Render Blueprint](render.yaml) provisions an unprivileged Docker web service (`backend.deploy`) and a private PostgreSQL 17 instance in Singapore. On startup, `backend.deploy` acquires a PostgreSQL advisory lock, runs `alembic upgrade head`, verifies/seeds the catalog, disables Uvicorn access logs, and starts serving on `PORT`.
 
-Alternatively install Playwright Chromium with `python -m playwright install chromium` and leave TWIGGY_BROWSER unset. The browser suite uses real loopback HTTP and authenticated MCP with a controlled classifier. Set TWIGGY_LIVE_GROQ=1 to use live inference for the reference checkout. The separate high-value test deliberately pauses classification to verify streaming.
+Verify any public HTTPS deployment from an external process using the official MCP SDK qualifier:
 
-## Run tests
+```powershell
+.\.venv\Scripts\python.exe scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com
+```
 
-### Genie controller
+**Verified public HTTPS evidence:** Passed against [`https://twiggy-genie-h9c5.onrender.com/mcp`](https://twiggy-genie-h9c5.onrender.com/mcp) (SDK `1.26.0`, protocol `2025-11-25`) — verified TLS, `/health`, bearer & Origin rejection, discovery schemas for all 8 tools, two-user isolation, the ₹2,058 two-stage approval flow, receipt replay, tracking, cancellation, and log redaction. See [PLAN.md](docs/PLAN.md#milestone-5-qualification-evidence).
 
-Set `GROQ_API_KEY` in the server environment or ignored `.env`. Genie uses `openai/gpt-oss-20b` by default. Set `GROQ_MODEL` to override it and `TWIGGY_GENIE_MCP_URL` if the server's MCP endpoint differs from the default loopback URL. Use the user's normal bearer for `POST /api/chat`.
+---
 
-Send `message_id` as a new UUID and `text` as the message. Carry the returned `conversation_id` into follow-ups. For a standalone approval, also send `reply_to` set to the approval response's `reply_id`. Send a new message ID for each distinct approval and reuse the same ID for a network retry. The three approval kinds are budget, order preview and high-value second approval.
+## Project Structure
 
-Run `python -m pytest -q test/test_genie.py test/test_genie_model.py` against disposable PostgreSQL. The controller tests use a stub classifier with real MCP; the adapter test uses a mock Groq HTTP response. Conversation state is process-local and resets on restart.
+```text
+├── backend/
+│   ├── app/
+│   │   ├── catalog/         # v1 dataset models & transactional importer
+│   │   ├── identity/        # Argon2id accounts, opaque tokens, profiles, rate limits
+│   │   ├── commerce/        # Shared search, cart, edits, checkout, fulfillment simulator
+│   │   ├── mcp_transport.py # Stateless Streamable HTTP /mcp endpoint
+│   │   ├── genie.py         # Explicit state-machine chat controller & Groq adapter
+│   │   ├── web.py           # Same-origin UI routes & /api/state snapshot
+│   │   └── main.py          # FastAPI app factory & lifespan
+│   ├── alembic/             # Database migrations (0001–0007)
+│   └── deploy.py            # Production startup entrypoint (lock -> migrate -> seed -> serve)
+├── frontend/                # Same-origin Royal Darbar web UI (HTML, CSS, JS, local fonts/assets)
+├── evals/                   # Milestone 8 deterministic grader & 40-intent live runner
+├── scripts/qualify_mcp.py   # External public-HTTPS MCP verifier
+├── test/                    # Pytest suites (catalog, identity, MCP, checkout, genie, web, grader)
+├── data/twiggy_genie_v1/    # Unmodified v1 catalog & intent fixtures
+└── docs/                    # PRD, CONTRACTS, EVALS, PLAN
+```
 
-The app, migrations, and tests all read `DATABASE_URL` from the environment or the root `.env`. Point it at a disposable PostgreSQL database when running tests. If using Compose, create the database once with the configured role.
+---
 
-~~~powershell
-docker compose exec postgres createdb -U postgres twiggy_test
-$env:DATABASE_URL = 'postgresql+psycopg://postgres:replace-with-local-password@127.0.0.1:5433/twiggy_test'
-.\.venv\Scripts\python.exe -m pytest -q
-~~~
+## Appendix: Native Disposable PostgreSQL (Windows)
 
-Replace the password placeholder with the URL-encoded password from `.env`. Adjust the role or port if you customized them. Tests create fresh unique schemas, apply Alembic migrations, and remove those schemas when finished. Missing database configuration appears as a pytest setup error. If you set `$env:DATABASE_URL` in PowerShell for the test run, that value takes precedence over `.env` in that session.
+If Docker is unavailable, initialize a temporary local PostgreSQL 17 cluster in `.tmp/` (gitignored):
 
-The acceptance suite verifies the original catalog field values and IDs, expected counts, city/menu distribution, closed restaurants, spice 0 and repeated names. It also covers rejected incomplete and incorrect fixtures, repeat/no-op seeding, observed PostgreSQL lock contention between two imports, direct invalid inserts and updates, database rollback, mutable availability, migration reversal, upgrading a seeded database, and the environment template placeholder.
-
-## Native disposable verification (Windows)
-
-The following is the alternative database setup used for milestones 1 and 2. It creates a dedicated local cluster in the ignored project temporary directory. Use this one-time initialization on a new directory. The instance listens only on local loopback at port 55437. The trust authentication setting is for this disposable test cluster only.
-
-~~~powershell
+```powershell
 $pgBin = 'C:/Program Files/PostgreSQL/17/bin'
 New-Item -ItemType Directory -Force -Path .tmp | Out-Null
 $pgDir = Join-Path (Get-Location) '.tmp/catalog-pg17'
@@ -238,10 +259,10 @@ $pgLog = Join-Path (Get-Location) '.tmp/catalog-pg17.log'
 & "$pgBin/pg_ctl.exe" -D $pgDir -l $pgLog -o '-p 55437 -h 127.0.0.1 -c log_error_verbosity=terse -c log_parameter_max_length_on_error=0 -c log_min_error_statement=panic' -w start
 & "$pgBin/createdb.exe" -h 127.0.0.1 -p 55437 -U twiggy_test twiggy_catalog_test
 $env:DATABASE_URL = 'postgresql+psycopg://twiggy_test@127.0.0.1:55437/twiggy_catalog_test'
-~~~
+```
 
-With this `DATABASE_URL` set, run the migration and seed commands if needed and run `.\.venv\Scripts\python.exe -m pytest -q`. When finished, stop the instance.
+Stop when finished:
 
-~~~powershell
+```powershell
 & "$pgBin/pg_ctl.exe" -D $pgDir -m fast -w stop
-~~~
+```

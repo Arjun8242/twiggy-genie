@@ -318,3 +318,53 @@ def test_ambiguous_edit_records_allergy_before_clarification(
     with live_server(genie_classifier=classifier) as url:
         monkeypatch.setenv("TWIGGY_GENIE_MCP_URL", f"{url}/mcp")
         asyncio.run(scenario(url))
+
+
+def test_genie_constraint_only_search_returns_eligible_matches(
+    live_server, monkeypatch
+):
+    async def classifier(message, cart):
+        return Intent(
+            action="search",
+            target=None,
+            constraints=Constraints(
+                diet="veg",
+                excluded_allergens=["peanut"],
+                max_total=299,
+                max_eta_minutes=30,
+                min_spice=4,
+            ),
+        )
+
+    async def scenario(url):
+        async with httpx.AsyncClient(base_url=url, timeout=30, trust_env=False) as http:
+            token = await _issue(http, url)
+            resp = await http.post(
+                "/api/chat",
+                headers=_bearer(token),
+                json={
+                    "message_id": str(uuid4()),
+                    "text": "something spicy under 300 in 30 minutes",
+                },
+            )
+            assert resp.status_code == 200
+            data = resp.json()
+            assert any(t["tool"] == "search_restaurants" for t in data["tools"])
+            dishes = [
+                d
+                for m in data["matches"]
+                for d in m["matching_dishes"]
+            ]
+            assert dishes
+            assert all(
+                d["veg_type"] == "veg"
+                and "peanut" not in d["allergens"]
+                and d["price"] <= 299
+                and d["spice_level"] >= 4
+                and d["eta_minutes"] <= 30
+                for d in dishes
+            )
+
+    with live_server(genie_classifier=classifier) as url:
+        monkeypatch.setenv("TWIGGY_GENIE_MCP_URL", f"{url}/mcp")
+        asyncio.run(scenario(url))
