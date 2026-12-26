@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -16,6 +17,8 @@ from starlette.routing import Route
 from backend.app.catalog.vocabulary import Allergen
 from backend.app.commerce.fulfillment import run_simulator
 from backend.app.db import make_engine
+from backend.app.genie import groq_intent
+from backend.app.genie import router as genie_router
 from backend.app.identity.routes import IssuanceLimits, router
 from backend.app.mcp_transport import McpEndpoint
 
@@ -42,6 +45,7 @@ def create_app(
     *,
     clock: Callable[[], datetime] | None = None,
     simulator_interval: float = 1.0,
+    genie_classifier=groq_intent,
 ) -> FastAPI:
     mcp = McpEndpoint()
 
@@ -51,6 +55,8 @@ def create_app(
         try:
             application.state.issuance_limits = IssuanceLimits()
             application.state.clock = clock
+            application.state.genie_classifier = genie_classifier
+            application.state.genie_conversations = OrderedDict()
             mcp.configure()
             async with mcp.manager.run(), anyio.create_task_group() as group:
                 group.start_soon(
@@ -66,6 +72,7 @@ def create_app(
 
     application = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan)
     application.include_router(router)
+    application.include_router(genie_router)
     application.router.routes.append(Route("/mcp", endpoint=mcp))
 
     @application.exception_handler(RequestValidationError)

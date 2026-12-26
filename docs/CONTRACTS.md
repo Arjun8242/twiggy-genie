@@ -31,7 +31,7 @@ The same shared bearer resolver authenticates identity HTTP routes and every MCP
 | Tool | Inputs | Successful result |
 |---|---|---|
 | search_restaurants | query?, cuisine?, veg?, max_price?, min_rating?, min_dish_rating?, quantity? (default 1), constraints?, cursor? | Restaurant cards and matching dishes with server prices and ETA. Empty results are successful. |
-| get_menu | restaurant_id, filters? | Restaurant card, open status and filtered dish records. |
+| get_menu | restaurant_id, filters?, less_spicy_than? | Restaurant card, open status and filtered dish records. With less_spicy_than, return milder replacements for the caller’s specified cart dish using its existing quantity instead of the filter quantity. |
 | add_to_cart | dish_id, quantity? (default 1), constraints?, expected_version?, idempotency_key? | Updated cart. Adds to an existing dish quantity. |
 | view_cart | Empty object | Current cart, effective constraints and item conflicts. |
 | preview_order | Empty object or expected_version? | Validated snapshot, destination, ETA, total and confirmation. |
@@ -169,6 +169,8 @@ The evaluation token endpoint and exact MCP route are the stated competition int
 | POST /api/chat | Authenticated chat, conversational events and redacted tool summaries. |
 | GET /api/chat/{conversation_id} | Recover authorized conversation and cart snapshot. |
 | GET /api/orders/{order_id}/events | Owner-scoped order event stream if pushed updates are implemented. |
+
+Milestone 6 implements POST /api/chat with a UUID message_id, text, and optional conversation_id and reply_to UUIDs. The first response returns the conversation_id and each response has a reply_id. For a standalone affirmative, send reply_to equal to the current approval response's reply_id. Budget, order preview and high-value second approval each use a distinct reply_id. Retrying a completed message with the same ID and input returns its saved result. Commerce runs through authenticated MCP. Tool summaries expose the tool name and outcome. Conversation state is bounded, process-local and intended for the single-worker backend.
 
 Any read-only frontend projection uses shared services or MCP, with equivalent eligibility and authorization. Use 401 for invalid credentials, 404 for inaccessible resources, 409 for stale versions/lifecycle conflicts, 422 for malformed input or disallowed cart contents, and 429 for abuse throttling. Authenticated browser routes use request protections appropriate to the chosen token/session transport, including CSRF protection for cookie-authenticated writes and explicit allowed origins.
 

@@ -110,6 +110,7 @@ class SearchInput(Discovery):
 
 
 class MenuInput(Input):
+    less_spicy_than: DishId | None = None
     restaurant_id: RestaurantId
     filters: Discovery = Field(default_factory=Discovery)
 

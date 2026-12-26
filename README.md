@@ -191,6 +191,14 @@ Render's planner required the SQL database identifier `twiggy_genie` and provisi
 
 ## Run tests
 
+### Genie controller
+
+Set `GROQ_API_KEY` in the server environment or ignored `.env`. Genie uses `openai/gpt-oss-20b` by default. Set `GROQ_MODEL` to override it and `TWIGGY_GENIE_MCP_URL` if the server's MCP endpoint differs from the default loopback URL. Use the user's normal bearer for `POST /api/chat`.
+
+Send `message_id` as a new UUID and `text` as the message. Carry the returned `conversation_id` into follow-ups. For a standalone approval, also send `reply_to` set to the approval response's `reply_id`. Send a new message ID for each distinct approval and reuse the same ID for a network retry. The three approval kinds are budget, order preview and high-value second approval.
+
+Run `python -m pytest -q test/test_genie.py test/test_genie_model.py` against disposable PostgreSQL. The controller tests use a stub classifier with real MCP; the adapter test uses a mock Groq HTTP response. Conversation state is process-local and resets on restart.
+
 The app, migrations, and tests all read `DATABASE_URL` from the environment or the root `.env`. Point it at a disposable PostgreSQL database when running tests. If using Compose, create the database once with the configured role.
 
 ~~~powershell
@@ -222,51 +230,4 @@ With this `DATABASE_URL` set, run the migration and seed commands if needed and 
 
 ~~~powershell
 & "$pgBin/pg_ctl.exe" -D $pgDir -m fast -w stop
-~~~
-
-## Verification
-
-The original dataset README and source data are unchanged. The verified dependency installation in this workspace used an isolated virtual environment with previously installed pinned dependencies (python -m venv --system-site-packages .venv and .venv/Scripts/python.exe -m pip install --no-build-isolation -e '.[test]'). The following milestone 1 checks ran against PostgreSQL 17.4, Python 3.13.3, SQLAlchemy 2.0.51 and Alembic 1.14.1.
-
-| Check | Result |
-|---|---|
-| Migration | Revisions 0001_catalog and 0002_catalog_constraints applied |
-| First seed | Inserted 120 restaurants, 3,000 dishes |
-| Repeat seed | Verified 120 restaurants, 3,000 dishes without writes |
-| Schema check | No new upgrade operations detected |
-| Test suite | 29 passed in 23.96s after simplifying the importer |
-| Counts and IDs | Exact source records; 25 dishes per restaurant, 20 restaurants per city, 9 closed, 430 spice-zero dishes |
-| Rollback and constraints | Passed malformed-input, incomplete/incorrect v1 rejection, direct insert/update rejection, FK and post-insert rollback tests |
-| Repeated and concurrent imports | Passed, including observed lock contention and live availability preservation |
-| Upgrade compatibility | Existing seeded revision 0001 catalog preserved when applying revision 0002 |
-| Environment template | Verified password placeholder, matching URL settings and ignored local .env |
-| Source integrity | All six SHA-256 hashes unchanged |
-| Compose configuration | Validated; engine unavailable for container startup |
-
-The independent review reproduced an incomplete catalog importing successfully with 119 restaurants and 2,975 dishes, as well as acceptance of incorrect IDs and invalid direct database writes. The added regression tests now verify that these operations fail without persisted changes and a subsequent complete v1 import succeeds. See [PLAN.md](docs/PLAN.md) for the complete handoff. Live original-intent evaluations belong to a later milestone.
-
-
-### Milestone 2 verification
-
-On disposable PostgreSQL 17.4, the database upgraded from the seeded catalog revision to 0003_identity. Alembic found no schema drift and a repeat seed verified the existing catalog. The full suite passed **42 tests**, including independent eval users, password and bearer lifecycle, all diet/city presets, profile ownership, concurrent revisions, and validation/log redaction. See [PLAN.md](docs/PLAN.md#milestone-2-verified-evidence).
-
-
-### Milestone 3 verification
-
-The official MCP Python SDK v1.26.0 client initialized over HTTP against a loopback Uvicorn server and discovered all four milestone 3 tool schemas. The tests verified D0005 at ₹286, rejection of peanut-bearing D0010, two-user cart isolation, discovery filters, profile changes, and concurrent idempotent adds. The full suite passed **47 tests** against disposable PostgreSQL 17.4. See [PLAN.md](docs/PLAN.md#milestone-3-verified-evidence).
-
-To rerun just the real-client tests with DATABASE_URL pointed at disposable PostgreSQL:
-
-~~~powershell
-.\.venv\Scripts\python.exe -m pytest -q test/test_mcp.py
-~~~
-
-### Milestone 4 verification
-
-The official MCP SDK exercised all eight required tools and two extensions against Uvicorn over loopback HTTP. The full suite passed **54 tests** on disposable PostgreSQL 17.4. It covered stale and expired previews, the ₹2,000/₹2,001 boundary, a ₹2,058 order from the original catalog, concurrent placement, transactional rollback and fulfillment restart and cancellation. Alembic reported no schema drift after upgrading the seeded database. The source dataset was unchanged. See [PLAN.md](docs/PLAN.md#milestone-4-verified-evidence).
-
-With DATABASE_URL pointed at a disposable PostgreSQL database, rerun the real-client checks with:
-
-~~~powershell
-.\.venv\Scripts\python.exe -m pytest -q test/test_mcp.py test/test_checkout.py
 ~~~

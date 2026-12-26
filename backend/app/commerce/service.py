@@ -652,7 +652,14 @@ def get_menu(session: Session, user_id: UUID, request: MenuInput) -> MenuResult:
             )
         )
     )
+    filters = request.filters
+    if request.less_spicy_than is not None:
+        if request.less_spicy_than not in basket:
+            raise Rejected("DISH_NOT_FOUND", "Dish unavailable in the cart.")
+        original, quantity = basket.pop(request.less_spicy_than)
+        filters = filters.model_copy(update={"quantity": quantity})
+        dishes = [dish for dish in dishes if dish.spice_level < original.spice_level]
     return MenuResult(
         restaurant=_restaurant_card(profile, restaurant),
-        dishes=_matching_dishes(restaurant, dishes, policy, request.filters, basket),
+        dishes=_matching_dishes(restaurant, dishes, policy, filters, basket),
     )
