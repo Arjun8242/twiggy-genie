@@ -1,6 +1,6 @@
 # Twiggy Genie | Product requirements
 
-**Status** — Milestones 1–8 (catalog, identity, cart, checkout, fulfillment, `/mcp`, Genie controller, Royal Darbar web UI, and 40-intent live evaluation harness) are implemented and verified locally with 0 safety violations. Milestone 5 passed public HTTPS qualification on Render (`9868e0e`); Milestone 9 Render redeploy/re-qualification and original organizer brief reconciliation remain open. See [PLAN.md](PLAN.md) for verification evidence.
+**Status** — Local Milestones 1–8 and public HTTPS qualification passed. See [PLAN.md](PLAN.md) for deployment evidence and outstanding hosting duration.
 
 Discover food, adjust a cart, approve an order and follow delivery in Twiggy's Genie web chat or through an external MCP-capable assistant. Orders are simulated. Payments, real dispatch and merchant onboarding are outside the scope.
 
@@ -8,7 +8,7 @@ Discover food, adjust a cart, approve an order and follow delivery in Twiggy's G
 
 The supplied [dataset README](../data/twiggy_genie_v1/README.md) directly requires preservation of catalog IDs, preparation plus travel time for delivery ETA, rejection of closed restaurants, defenses against injected descriptions and end-to-end evaluation of at least 25 original intents.
 
-The original organizer brief is not present in this workspace. The following scoring and interface requirements are carried forward from the existing specification and must be checked against that brief before the public contract is finalized. Confirm the 15 hidden MCP tasks, public repository creation timing, Round 2 weighting (50% project and 50% AI walkthrough), point allocations and the stated cap of 100 including up to 30 bonus points. No change to these competition obligations is assumed.
+Verified the [official AI Engineer (Build) brief](https://placement.acciojob.com/aiopen/) on 26 December 2026. The table below matches the project rubric. The organizer runs 15 hidden MCP tasks. The project and required walkthrough each count for 50%. Bonus features are listed at +30 points.
 
 | Area | Points in existing specification | Acceptance evidence |
 |---|---:|---|
@@ -20,7 +20,7 @@ The original organizer brief is not present in this workspace. The following sco
 | M6 · Evals | 10 | Run at least 25 original intents end to end, aim for 40. Publish actual success, violations, average tool calls, latency and cost in README. |
 | Engineering | 10 | Public HTTPS endpoints, reproducible setup, tests and evals, implementation architecture and walkthrough evidence. |
 
-Engineering choices are documented in [Architecture](../ARCHITECTURE.md) and [Contracts](CONTRACTS.md). The stack, zero simulated fees, one restaurant per cart, ₹500 default budget, fixed city-center coordinates, delivery speed, approval expiry and cancellation window are project defaults. Verify any conflict with the brief. Streaming is a planned first-party experience and is described as good-to-have in the prior specification. Preference memory, pushed status updates, Hinglish, voice, shared carts and time/weather suggestions are enhancements, subject to confirmed bonus rules.
+The organizer lists streaming with readable tool traces, preference memory and pushed tracking as good-to-have. Voice, Hinglish, group orders and contextual suggestions are bonus features. The stack, simulated fees, single-restaurant cart, budget default, city coordinates, delivery speed, approval expiry and cancellation window are project choices.
 
 ## Product behavior
 

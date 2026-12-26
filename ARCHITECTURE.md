@@ -1,6 +1,6 @@
 # Twiggy Genie | Proposed architecture
 
-**Status** — Milestones 1–8 are implemented and verified locally (FastAPI service, PostgreSQL catalog/identity/commerce/checkout/fulfillment, authenticated `/mcp`, Genie controller with Groq `openai/gpt-oss-20b`, same-origin Royal Darbar web UI, and 40-intent live evaluation harness). Milestone 9 local verification passed; Render redeploy/re-qualification and original organizer brief reconciliation remain open. See [PLAN.md](docs/PLAN.md) for verification evidence.
+**Status** — The backend, authenticated MCP tools, Groq controller, Royal Darbar UI and evaluation harness are implemented. See [PLAN.md](docs/PLAN.md) for public qualification and the hosting window.
 
 ## System boundaries
 

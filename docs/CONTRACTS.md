@@ -1,6 +1,6 @@
 # Interfaces and ordering rules
 
-**Status** — Revised design contract. Tool names, endpoint and protocol requirements below are carried forward from the supplied specification. Exact organizer requirements are pending original brief verification (see [PRD](PRD.md)). All other fields and policy choices here are proposed implementation defaults. Reconcile the discovered tool schema with the brief before freezing it.
+**Status** — Checked against the [official Round 2 brief](https://placement.acciojob.com/aiopen/) on 26 December 2026. The profile payload, token envelope, per-user bearer, Streamable HTTP endpoint, eight tool names and confirmation flow match. Additional fields and supplementary tools are project choices.
 
 ## Evaluation identity and public MCP
 
@@ -26,7 +26,7 @@ An optional address object contains label, lat and lng. On account creation omis
 
 The same shared bearer resolver authenticates identity HTTP routes and every MCP request. Eval users have no signup credentials or privileged role. Each issuance route has a rolling one-minute aggregate limit and a client-address limit within the process. Login also limits attempts per normalized username across client addresses. A limited request returns 429 and Retry-After without creating a user or token. Application database failures return a generic 500 and record a fixed log message. PostgreSQL deployment logging must exclude row details, bound values and failing statement text. Shared ingress throttling and account retention remain deployment configuration.
 
-## Proposed tool surface
+## Required tool surface
 
 | Tool | Inputs | Successful result |
 |---|---|---|

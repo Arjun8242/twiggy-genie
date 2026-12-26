@@ -12,6 +12,17 @@
 
 ---
 
+## Test login and feature status
+
+Open [Royal Darbar](https://twiggy-genie-h9c5.onrender.com/) in a private window and select **Create account**. Choose a unique username, a new password of at least 15 characters, Bengaluru, vegetarian, peanut and a ₹500 budget. Use these credentials to sign back in. For MCP use the fresh evaluation token below. No shared password is required.
+
+Search for Chaat Hub 1, add D0005 and preview the order. The live app supports streamed tool activity, cart edits, explicit approvals and simulated tracking. Tracking uses polling. Conversation history is temporary.
+
+## AI usage log
+
+- Codex assisted with implementation, review, browser tests, release documentation and hosted verification. The [build plan](docs/PLAN.md) records measured runs and fixes.
+- Groq classifies free-text food requests. The controller owns consent and the commerce service enforces policy. The evaluation section reports observed outcomes including failures.
+
 ## Architecture at a Glance
 
 ```mermaid
@@ -218,7 +229,7 @@ Verify any public HTTPS deployment from an external process using the official M
 .\.venv\Scripts\python.exe scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com
 ```
 
-**Verified public HTTPS evidence:** Passed against [`https://twiggy-genie-h9c5.onrender.com/mcp`](https://twiggy-genie-h9c5.onrender.com/mcp) at Milestone 5 (`9868e0e`, SDK `1.26.0`, protocol `2025-11-25`) — verified TLS, `/health`, bearer & Origin rejection, discovery schemas for all 8 tools, two-user isolation, the ₹2,058 two-stage approval flow, receipt replay, tracking, cancellation, and log redaction. During Milestone 9 re-verification, Render returned HTTP `502` (`Database readiness check failed`); push and redeploy Render (with `GROQ_API_KEY` configured) and rerun `scripts/qualify_mcp.py` before final release. See [PLAN.md](docs/PLAN.md#milestone-9-release-verification).
+**Public HTTPS verification** — On 26 December 2026, Render deployed `cbc3602`. The public qualifier passed in 7.8 seconds, including authentication, isolation, checkout, replay, tracking and cancellation. Royal Darbar returned results through live Groq. See [release evidence and hosting duration](docs/PLAN.md#milestone-9-release-verification).
 
 ---
 

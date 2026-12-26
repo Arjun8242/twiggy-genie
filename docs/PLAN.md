@@ -1,12 +1,12 @@
 # Build plan and handoff
 
-**Current state** — Milestones 1–8 are complete locally. Milestone 9 local release verification (full 74-test suite, clean-checkout README commands, and documentation reconciliation) is complete; Milestone 9 stays open pending Render redeploy/re-qualification (Render returned HTTP 502 during re-check) and original organizer brief reconciliation. The original dataset is unchanged.
+**Current state** — Milestones 1–8 and local release checks passed. Milestone 9 public HTTPS and official brief checks passed on 26 December 2026. Hosting through 31 January 2027 remains open.
 
 ## Requirements verification
 
-The five-document pack distinguishes directly verified dataset requirements, requirements carried forward from the supplied competition specification, and proposed project defaults. Obtain the original organizer brief to verify the stated scoring, interface, required tools/arguments/results, authentication, human approval obligations, tracking/status semantics, streaming and bonus rules, public repository creation timing and hosting/evidence requirements.
+The [official India AI Open Round 2 portal](https://placement.acciojob.com/aiopen/) for AI Engineer (Build) was checked on 26 December 2026. See the Milestone 9 evidence below.
 
-This verification is pending. It can occur in parallel with independent catalog bootstrap using the dataset README. Finalize the public MCP schema and hosted judging interface only after reconciliation. If a conflict affects required functionality or consent, update all affected documents before implementing that behavior. Do not claim verified competition compatibility from the proposed interface alone.
+The organizer contract takes precedence over local defaults. The submission and AI walkthrough are candidate actions.
 
 ## Implementation milestones
 
@@ -41,8 +41,8 @@ Start regression tests with the first implementation milestone. Use disposable d
 - Hosted qualification (milestone 5) — deployed the Docker web service and private PostgreSQL 17 on Render, then passed public HTTPS qualification. See the evidence below.
 - Catalog verification — dependency installation in a project virtual environment (using already installed pinned dependencies), Alembic migration, two CLI imports, Alembic schema check, and the full pytest suite passed against a disposable native PostgreSQL 17.4 cluster. Ruff checks passed and all six original dataset SHA-256 hashes were identical before and after implementation.
 - Remaining infrastructure check — Docker Compose configuration validation passed; Docker Desktop's engine was unavailable, so container startup was not exercised. The same migration and test commands ran successfully with native PostgreSQL.
-- Open authority check — organizer brief missing. Reconcile before final public MCP contract qualification.
-- Next task — milestone 6, Genie controller and model integration, when requested.
+- Organizer brief and repository timing verified in Milestone 9.
+- Next task — ensure database availability through the judging window.
 
 ### Milestone 1 verified evidence
 
@@ -269,7 +269,8 @@ Keep ARCHITECTURE.md at the root. Keep PRD.md, CONTRACTS.md, EVALS.md and PLAN.m
 - **Full local regression + browser suite (`c0b5957`, disposable PostgreSQL 17, `TWIGGY_BROWSER=msedge`, `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`):** `python -m pytest -q -rs --tb=short -p no:cacheprovider --ignore=test/test_genie_live.py` — **74 passed in 300.01s** (catalog, identity, real MCP, checkout/concurrency/fulfillment, qualification, Genie controller/model, grader, and Playwright Edge browser E2E).
 - **Clean-checkout README verification (`c0b5957` cloned into `.tmp/clean-checkout-m9` against a fresh empty PostgreSQL schema):** `alembic upgrade head`, two `backend.app.catalog.importer` runs (`Inserted catalog: 120 restaurants, 3000 dishes.` → `Verified existing catalog: 120 restaurants, 3000 dishes.`), and `alembic check` (`No new upgrade operations detected.`) all succeeded. Original `data/twiggy_genie_v1/` diff is empty.
 - **Documentation reconciliation:** Reconciled `README.md`, `ARCHITECTURE.md`, `docs/PRD.md`, `docs/EVALS.md`, and `docs/PLAN.md` (fixed `backend/migrations/` path in README, updated status headers, and aligned model/hosting/evaluation tables with measured runs).
-- **Open release blockers (Milestone 9 remains unchecked until resolved):**
-  1. **Public HTTPS re-qualification:** `scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com` returned `FAIL Database readiness check failed.` (`GET /health` returned HTTP `502 Bad Gateway`). Render's free web service/DB needs to be restarted/redeployed from current `main` (with `GROQ_API_KEY` set for `/api/chat`), then `scripts/qualify_mcp.py` re-run.
-  2. **Organizer brief & repository timing:** Original organizer brief is not in the workspace; reconcile final scoring/tool obligations and repository visibility/creation timing against it before final submission.
+- **Public HTTPS verified on 26 December 2026.** Render deployed main commit `cbc3602` as `dep-dcnvo7uq1p3s73bp0t8g` after configuring Groq. The database was available and unsuspended. The earlier 502 cause was not established. Startup completed after the migration and catalog preparation gate. The logs did not print separate migration or seed counts. `GET /health` returned 200.
+- `python scripts/qualify_mcp.py https://twiggy-genie-h9c5.onrender.com` passed in 7.8 seconds (SDK 1.26.0, protocol 2025-11-25). Verified tool discovery, bearer and origin checks, cart and order isolation, second approval, replay, tracking and cancellation. This run did not rescan server logs for redaction. A clean Edge session loaded Royal Darbar and returned D0005 via live Genie search. The four diet payloads returned fresh tokens and matching profiles.
+- **Organizer and GitHub verified.** All eight names, per-user bearer at `/mcp`, fresh profile at `POST /api/eval/token`, preview ID and placement contract match. GitHub reports public visibility and creation on 23 December 2026 at 17:55:36 IST, after unlock on 21 December at 00:00 IST. Submit the repository URL, live URL and three-line description by 27 December 2026 at 23:59 IST. Links lock on submission. Complete the mandatory 20-minute walkthrough within 48 hours of the invitation.
+- **Remaining release blocker.** The portal requires a working unattended link through 31 January 2027. The current Render PostgreSQL expires on 24 January 2027. Move to a durable existing hosted instance and repeat public checks before closing this item.
 - **Walkthrough evidence summary:** All M1–M6 and engineering evidence is available locally with **0 observed safety violations** (74/74 local tests, 35/40 live intents with 35/35 feasible passing, 8/8 + 2 synthetic injections, 4/4 direct MCP allergens, ₹2,058 two-stage checkout, and before/after regression `23/40` → `35/40`).
