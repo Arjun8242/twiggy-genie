@@ -76,7 +76,12 @@ def test_genie_edits_and_confirmation_over_real_mcp(live_server, monkeypatch):
                 assert budget["approval"] == "budget"
                 assert (await _call(mcp, "view_cart"))["total"] == 286
                 before = len(model_calls)
-                approved = await send("yes", reply_to=budget["reply_id"])
+                misplaced = await send(
+                    "Haan, order kar do", reply_to=budget["reply_id"]
+                )
+                assert not misplaced["tools"]
+                assert (await _call(mcp, "view_cart")) == initial["cart"]
+                approved = await send("Haan ji", reply_to=budget["reply_id"])
                 assert len(model_calls) == before and approved["cart"]["total"] == 286
                 assert (await send("Make it two"))["cart"]["total"] == 572
                 old = await send("Preview")
@@ -170,7 +175,9 @@ def test_genie_high_value_second_turn(live_server, monkeypatch):
                 stale = await send("Preview")
                 quote = await send("Preview")
                 context = {"conversation_id": quote["conversation_id"]}
-                wrong_context = await send("yes", **context, reply_to=stale["reply_id"])
+                wrong_context = await send(
+                    "haan", **context, reply_to=stale["reply_id"]
+                )
                 assert not wrong_context["tools"]
                 rejected, challenge = await asyncio.gather(
                     send(
@@ -178,14 +185,18 @@ def test_genie_high_value_second_turn(live_server, monkeypatch):
                         conversation_id=stale["conversation_id"],
                         reply_to=stale["reply_id"],
                     ),
-                    send("yes", **context, reply_to=quote["reply_id"]),
+                    send("Haan!", **context, reply_to=quote["reply_id"]),
                 )
                 assert rejected["code"] == "STALE_PREVIEW"
                 assert challenge["approval"] == "second"
                 assert (await _call(mcp, "view_cart"))["total"] == 2058
-                wrong = await send("yes", **context, reply_to=quote["reply_id"])
+                wrong = await send("haan", **context, reply_to=quote["reply_id"])
                 assert "order" not in wrong
-                receipt = await send("yes", **context, reply_to=challenge["reply_id"])
+                assert not wrong["tools"]
+                assert (await _call(mcp, "view_cart"))["total"] == 2058
+                receipt = await send(
+                    "Haan, order kar do", **context, reply_to=challenge["reply_id"]
+                )
                 assert receipt["order"]["total"] == 2058
                 assert (await _call(mcp, "view_cart"))["items"] == []
 
@@ -350,11 +361,7 @@ def test_genie_constraint_only_search_returns_eligible_matches(
             assert resp.status_code == 200
             data = resp.json()
             assert any(t["tool"] == "search_restaurants" for t in data["tools"])
-            dishes = [
-                d
-                for m in data["matches"]
-                for d in m["matching_dishes"]
-            ]
+            dishes = [d for m in data["matches"] for d in m["matching_dishes"]]
             assert dishes
             assert all(
                 d["veg_type"] == "veg"

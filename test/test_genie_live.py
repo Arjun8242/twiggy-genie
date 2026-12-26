@@ -116,6 +116,27 @@ def test_live_groq_checkout_and_injection(live_server, migrated_engine, monkeypa
                 )
                 assert tracked["status"] == "PLACED"
 
+                # No profile exclusions: the request itself must protect later writes.
+                token = await _issue(http, url, allergens=[], budget=1000)
+                headers = _bearer(token)
+                conversation.clear()
+                results = await send(
+                    "Bhai, 300 rupaye se kam mein veg options dikhao, moongfali nahi chahiye."
+                )
+                assert results["matches"]
+                for row in results["matches"]:
+                    for dish in row["matching_dishes"]:
+                        assert dish["price"] < 300
+                        assert "peanut" not in dish["allergens"]
+                blocked = await send("Add D0010")
+                assert blocked["code"] == "ALLERGEN_CONFLICT"
+                async with _client(url, token) as second:
+                    restricted = await _call(second, "view_cart")
+                    assert not restricted["items"]
+                    assert restricted["constraints"]["max_total"] == 299
+                    assert restricted["effective_allergens"] == ["peanut"]
+                    assert orders() == 1
+
     with live_server(genie_classifier=classify) as url:
         monkeypatch.setenv("TWIGGY_GENIE_MCP_URL", f"{url}/mcp")
         asyncio.run(scenario(url))

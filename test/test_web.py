@@ -10,16 +10,20 @@ from backend.app.genie import Intent, groq_intent
 pytestmark = pytest.mark.postgres
 
 
-def test_browser_checkout(live_server, migrated_engine, monkeypatch):
+@pytest.mark.parametrize("hinglish", [False, True], ids=["english", "hinglish"])
+def test_browser_checkout(live_server, migrated_engine, monkeypatch, hinglish):
     pw = pytest.importorskip("playwright.sync_api")
+    search = "Chaat Hub 1 dikhao" if hinglish else "Find Chaat Hub 1"
+    double = "Isko do kar do" if hinglish else "Make it two"
+    edit = "Haan, lekin ek hi rehne do" if hinglish else "Yes, but make it one"
 
     async def classifier(message, cart):
         if os.getenv("TWIGGY_LIVE_GROQ") == "1":
             return await groq_intent(message, cart)
         return {
-            "Find Chaat Hub 1": Intent(action="search", target="Chaat Hub 1"),
-            "Make it two": Intent(action="quantity", quantity=2),
-            "Yes, but make it one": Intent(action="quantity", quantity=1),
+            search: Intent(action="search", target="Chaat Hub 1"),
+            double: Intent(action="quantity", quantity=2),
+            edit: Intent(action="quantity", quantity=1),
         }[message]
 
     def orders():
@@ -82,27 +86,37 @@ def test_browser_checkout(live_server, migrated_engine, monkeypatch):
         send("Add D0010")
         expect(page.locator("article").last).to_contain_text("add_to_cart error")
         expect(cart).to_contain_text("empty")
-        send("Find Chaat Hub 1")
+        send(search)
+        if hinglish:
+            expect(page.locator("article").last).to_contain_text("Yeh options")
         dish = page.locator(".dish").filter(has_text="D0005")
         expect(dish).to_contain_text("Spice")
         dish.get_by_text("Add", exact=True).click()
         expect(cart).to_contain_text("Total ₹286")
-        send("Make it two")
+        send(double)
         expect(decision).to_contain_text("Temporary budget")
         expect(page.locator("article").last).to_contain_text("₹572")
         expect(cart).to_contain_text("Total ₹286")
         decision.locator("input").fill("600")
         decision.get_by_text("Approve budget").click()
         expect(cart).to_contain_text("Budget ₹600")
-        send("Make it two")
+        send(double)
         expect(cart).to_contain_text("Total ₹572")
         page.locator("#preview").click()
         expect(decision).to_contain_text("Home <b>North</b>")
         expect(decision).to_contain_text("Total ₹572")
-        send("Yes, but make it one")
+        send(edit)
         expect(cart).to_contain_text("Total ₹286")
         expect(decision).to_be_empty()
         assert not orders()
+        if hinglish:
+            send("Haan")
+            assert not orders()
+            page.locator("#preview").click()
+            expect(decision).to_contain_text("Confirm order")
+            send("Nahi")
+            expect(decision).to_be_empty()
+            assert not orders()
         page.locator("#preview").click()
         expect(decision).to_contain_text("Confirm order")
 
@@ -132,11 +146,18 @@ def test_browser_checkout(live_server, migrated_engine, monkeypatch):
             route.abort()
 
         page.route("**/api/chat", lose_receipt, times=1)
-        decision.get_by_text("Confirm order").click()
+        if hinglish:
+            # A lost response intentionally leaves the composer blocked until recovery.
+            page.get_by_label("Message Genie").fill("Haan, order kar do!")
+            page.get_by_label("Message Genie").press("Enter")
+        else:
+            decision.get_by_text("Confirm order").click()
         expect(page.locator("#retry")).to_be_visible()
         assert len(orders()) == 1
         page.reload()
-        expect(page.locator("article")).to_contain_text("Order placed")
+        expect(page.locator("article")).to_contain_text(
+            "Order place ho gaya" if hinglish else "Order placed"
+        )
         expect(page.locator("#tracking")).to_contain_text(orders()[0])
         expect(page.locator("#tracking")).to_contain_text("Cancellation")
         expect(cart).to_contain_text("empty")

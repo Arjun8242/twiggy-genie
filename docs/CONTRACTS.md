@@ -2,6 +2,12 @@
 
 **Status** — Checked against the [official Round 2 brief](https://placement.acciojob.com/aiopen/) on 26 December 2026. The profile payload, token envelope, per-user bearer, Streamable HTTP endpoint, eight tool names and confirmation flow match. Additional fields and supplementary tools are project choices.
 
+## Hinglish chat
+
+Genie accepts Romanized Hindi mixed with English through the existing chat endpoint. Free-text requests use the same structured intent schema and authenticated MCP tools. Common responses switch to Hinglish for the conversation when Hindi cue words appear. Tool data, labels and service errors retain their original language.
+
+Standalone `haan` and `haan ji` follow the same current-reply checks as `yes`. `Haan, order kar do` applies only to an order approval. `Nahi`, `nahin` and `mat karo` dismiss a pending decision. An affirmative followed by an edit leaves the approval flow. Above ₹2,000, a second response must target the new challenge.
+
 ## Evaluation identity and public MCP
 
 POST /api/eval/token accepts a JSON profile and creates a fresh isolated simulation user on every successful call.

@@ -21,8 +21,21 @@ from backend.app.commerce.service import Rejected, _combine
 from backend.app.identity.routes import Authenticated, Database
 
 router = APIRouter(prefix="/api")
-AFFIRMATIVE = {"yes", "yes please", "confirm", "i confirm"}
-DECLINE = {"no", "no thanks", "do not proceed", "cancel approval"}
+AFFIRMATIVE = {"yes", "yes please", "confirm", "i confirm", "haan", "haan ji"}
+ORDER_ONLY = {"haan order kar do", "haan, order kar do"}
+DECLINE = {
+    "no",
+    "no thanks",
+    "do not proceed",
+    "cancel approval",
+    "nahi",
+    "nahin",
+    "mat karo",
+}
+HINGLISH = re.compile(
+    r"\b(haan|nahin?|bhai|dikhao|chahiye|batao|isko|mujhe|kuch|lekin|karo|kar do|hai|bina|wala|daal do|badlo|se kam|moongfali)\b",
+    re.IGNORECASE,
+)
 
 
 class ChatInput(Input):
@@ -65,6 +78,15 @@ async def groq_intent_with_usage(message: str, cart: dict) -> tuple[Intent, dict
         "Extract explicit dietary, allergen, "
         "budget, spice and delivery constraints. Omit unknown fields."
     )
+    if HINGLISH.search(message):
+        instruction += (
+            " Understand Romanized Hindi mixed with English. 'dikhao' is search, "
+            "'cart mein daal do' is add, 'isko do kar do' sets quantity 2, "
+            "'haan lekin ek hi rehne do' sets quantity 1. Omit target for pronouns. "
+            "For 'kam teekha se badlo' swap for less spicy. 'Order ka preview dikhao' "
+            "means preview. 'N se kam' means under N, 'N tak' means at most N. "
+            "'Moongfali nahi' excludes peanut. Keep explicit filters even with an edit."
+        )
     async with httpx.AsyncClient(timeout=20, trust_env=False) as http:
         response = await http.post(
             "https://api.groq.com/openai/v1/chat/completions",
@@ -129,6 +151,7 @@ class Approval:
 class Conversation:
     owner: UUID
     session_digest: str = field(repr=False)
+    hinglish: bool = False
     lock: anyio.Lock = field(default_factory=anyio.Lock)
     pending: Approval | None = None
     order_id: str | None = None
@@ -165,7 +188,9 @@ async def _turn(
             emit({"tool": trace[-1]})
         return data
 
-    def say(message, **details):
+    def say(message, hinglish=None, **details):
+        if chat.hinglish and hinglish:
+            message = hinglish
         return {"message": message, "tools": trace, **details}
 
     def failure(data, version, *, budget_offer=False, request_ceiling=None):
@@ -190,6 +215,7 @@ async def _turn(
             )
             return say(
                 f"Approve a temporary budget of ₹{total} for this cart?",
+                f"Sirf is cart ke liye budget ₹{total} tak badha dein?",
                 approval="budget",
                 total=total,
                 expires_at=details["expires_at"],
@@ -205,19 +231,29 @@ async def _turn(
                 budget_offer=True,
                 request_ceiling=ceiling,
             )
-        return say("Cart updated.", cart=result["result"])
+        return say("Cart updated.", "Cart update ho gaya.", cart=result["result"])
 
     if body.message_id in chat.writes:
         return await submit_write(*chat.writes[body.message_id][1])
 
     normalized = re.sub(r"[.!]+$", "", body.text.strip().casefold()).strip()
+    if HINGLISH.search(normalized):
+        chat.hinglish = True
     budget = re.fullmatch(r"approve budget ([0-9]{1,5}|100000)", normalized)
     if budget and (not chat.pending or chat.pending.kind != "budget"):
         return say("There is no current budget request.")
-    if normalized in AFFIRMATIVE or budget:
+    if normalized in AFFIRMATIVE or normalized in ORDER_ONLY or budget:
         pending = chat.pending
         if pending is None or body.reply_to != pending.turn:
-            return say("Which current approval are you replying to?")
+            return say(
+                "Which current approval are you replying to?",
+                "Kis request ko confirm karna hai?",
+            )
+        if normalized in ORDER_ONLY and pending.kind == "budget":
+            return say(
+                "Approve the budget separately first.",
+                "Pehle budget alag se approve karein.",
+            )
         tool = "approve_cart_budget" if pending.kind == "budget" else "place_order"
         args = dict(pending.arguments)
         if pending.kind == "budget":
@@ -235,18 +271,23 @@ async def _turn(
             )
             return say(
                 f"Confirm again to place the order for ₹{value['total']}.",
+                f"₹{value['total']} ka order place karne ke liye dobara haan boliye.",
                 approval="second",
                 total=value["total"],
                 expires_at=value["expires_at"],
             )
         if pending.kind == "budget":
-            return say("Budget approved. Repeat the cart edit you wanted.", cart=value)
+            return say(
+                "Budget approved. Repeat the cart edit you wanted.",
+                "Budget approve ho gaya. Cart ka change dobara batayein.",
+                cart=value,
+            )
         chat.order_id = value["order_id"]
         chat.search_constraints = Constraints()
-        return say("Order placed.", order=value)
+        return say("Order placed.", "Order place ho gaya.", order=value)
     if normalized in DECLINE:
         chat.pending = None
-        return say("Approval dismissed.")
+        return say("Approval dismissed.", "Theek hai, confirm nahi kiya.")
 
     # A new request, including a conditional yes, leaves the approval flow.
     chat.pending = None
@@ -347,7 +388,10 @@ async def _turn(
             return say(
                 "Which item in your cart should I change?"
                 if cart["items"]
-                else "Your cart is empty. Which dish should I look for?"
+                else "Your cart is empty. Which dish should I look for?",
+                "Cart mein kaunsi dish badalni hai?"
+                if cart["items"]
+                else "Cart khaali hai. Kaunsi dish chahiye?",
             )
         if intent.action == "quantity" and intent.quantity is None:
             return say("What quantity would you like?")
@@ -360,6 +404,7 @@ async def _turn(
         chat.pending = Approval("order", reply, {"confirmation_id": confirmation})
         return say(
             "Review the quote and reply yes to this preview to approve it.",
+            "Preview check karein. Order confirm karne ke liye haan boliye.",
             approval="order",
             preview=value,
         )
@@ -409,6 +454,9 @@ async def _turn(
             }
             return say(
                 "Matching options." if matches else "No dishes matched those filters.",
+                "Yeh options mile hain."
+                if matches
+                else "In filters se koi dish nahi mili.",
                 matches=matches,
             )
         candidates = _named(
@@ -460,7 +508,10 @@ async def _turn(
             )
             args.update(operation="swap", replacement_dish_id=replacement["dish_id"])
     else:
-        return say("What dish or cart change would you like?")
+        return say(
+            "What dish or cart change would you like?",
+            "Kaunsi dish chahiye ya cart mein kya badalna hai?",
+        )
     args.update(expected_version=cart["version"], idempotency_key=body.message_id.hex)
     # Keep the exact MCP request until acknowledged, even if the write committed.
     chat.writes[body.message_id] = (

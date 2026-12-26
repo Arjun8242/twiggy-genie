@@ -18,6 +18,11 @@ def test_groq_adapter_accepts_only_the_intent_schema(monkeypatch):
         assert request.headers["authorization"] == "Bearer synthetic-groq-fixture"
         assert b"synthetic-groq-fixture" not in request.content
         data = json.loads(request.content)
+        instruction, user = data["messages"]
+        message = json.loads(user["content"])["message"]
+        assert ("Romanized Hindi" in instruction["content"]) == (
+            message == "Isko do kar do"
+        )
         assert data["response_format"]["type"] == "json_schema"
         assert "tools" not in data
         return httpx.Response(
@@ -32,6 +37,7 @@ def test_groq_adapter_accepts_only_the_intent_schema(monkeypatch):
         lambda **options: client(transport=httpx.MockTransport(respond), **options),
     )
     assert asyncio.run(groq_intent("Make it two", {"items": []})).quantity == 2
+    assert asyncio.run(groq_intent("Isko do kar do", {"items": []})).quantity == 2
     proposed.clear()
     proposed.update(
         {

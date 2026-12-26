@@ -1,6 +1,6 @@
 # Build plan and handoff
 
-**Current state** — Milestones 1–9 verified. Public Render HTTPS, Neon PostgreSQL, Groq and the official brief checks passed. Keep the live link available through 31 January 2027. Competition submission and the personal walkthrough remain candidate actions.
+**Current state** — Milestones 1–9 verified. Milestone 10 has started with local Hinglish support. Keep the live link available through 31 January 2027. Competition submission and the personal walkthrough remain candidate actions.
 
 ## Requirements verification
 
@@ -23,7 +23,7 @@ These numbers express implementation sequence. M1–M6 in [PRD](PRD.md) are comp
 | [x] 7 | First-party web experience. Profile UI, streamed chat, compact redacted tool activity, authoritative live cart and preview controls, tracking and reconnect behavior. | Complete PRD reference journey against real service. Render distinguishing menu details, current preview destination and totals safely, suppress stale controls, recover uncertain writes and isolate conversations, sessions and events. |
 | [x] 8 | Live evaluations and regression analysis. Build grader from original intents and run at least 25, aim for 40. | Retain original cases and fixture conflicts; actual metrics, all attempted denominator, deterministic tests distinguished from paid live runs, independent direct MCP evidence. Preserve one observed bug, fix, regression and rerun. |
 | [x] 9 | Release, final documentation and AI walkthrough. | Clean-checkout README commands verified. Public external smoke and negative checks repeated. Reconcile actual architecture, hosted configuration, model, costs, test status, original competition brief and repository visibility/creation timing. All mandatory acceptance evidence available and no observed safety violations. |
-| [ ] 10 | Optional enhancements after core release readiness. | Prioritize Hinglish, then voice or preference memory and push updates subject to confirmed bonus rules. Shared carts and time/weather suggestions only if their scope and safety are addressed. Repeat guardrail and reconnect checks for new input pathways. |
+| [ ] 10 | Optional enhancements after core release readiness. | Hinglish implemented locally. Verify the configured model after quota resets before a hosted rollout. Voice, memory, pushed tracking, group ordering and contextual suggestions remain optional. |
 
 ## Implementation choices and scope control
 
@@ -276,3 +276,11 @@ Keep ARCHITECTURE.md at the root. Keep PRD.md, CONTRACTS.md, EVALS.md and PLAN.m
 - **Post-cutover checks.** The public qualifier above passed again in 10.5 seconds. Health and web root returned 200. A clean Edge session used live Groq to find D0005, add it and preview an order for ₹286. Neon confirmed the web preview and one cancelled qualifier order. The repeat run did not capture fresh server logs for redaction.
 - **Operations through 31 January 2027.** Monitor Render availability and [Neon free compute usage](https://neon.com/docs/introduction/plans). The simulator queries PostgreSQL while the service is awake. Avoid artificial keep-alive requests. Free-tier capacity and future uptime are not guaranteed.
 - **Walkthrough evidence summary:** All M1–M6 and engineering evidence is available locally with **0 observed safety violations** (74/74 local tests, 35/40 live intents with 35/35 feasible passing, 8/8 + 2 synthetic injections, 4/4 direct MCP allergens, ₹2,058 two-stage checkout, and before/after regression `23/40` → `35/40`).
+
+### Milestone 10 — Hinglish
+
+- Romanized Hindi cues enable extra Groq examples and common Hinglish replies in the same conversation. No new API, model call, database schema or commerce path. Try “Chaat Hub 1 dikhao”, add a dish, then say “Isko do kar do”. After preview, “Haan, lekin ek hi rehne do” edits the quantity and discards the approval. Only an explicit response to a fresh preview can order.
+- With disposable PostgreSQL 17.4, authenticated loopback MCP, `TWIGGY_BROWSER=msedge` and pytest plugin autoload disabled, `python -m pytest -q -rs --tb=short -p no:cacheprovider test/test_web.py test/test_genie.py test/test_genie_model.py` passed **10 tests in 238.41 seconds** with controlled classification and mocked adapter responses. Covered English and Hinglish checkout, decline, wrong reply, budget separation, stale approval, a distinct second approval at ₹2,058, isolation and receipt recovery.
+- With `TWIGGY_LIVE_GROQ=1` and test-only `GROQ_MODEL=openai/gpt-oss-120b`, `python -m pytest -q -rs --tb=short -p no:cacheprovider test/test_genie_live.py test/test_web.py::test_browser_checkout[hinglish]` passed **2 tests in 136.63 seconds**. Confirmed the ₹299 ceiling for “300 rupaye se kam”, request-only peanut rejection, injection rejection and live Edge checkout. After dropping the receipt and reloading, the database held exactly one order and no cart lines.
+- **Walkthrough finding** — Adding Hindi examples to every prompt caused Groq 20B to reject English conditional edits with HTTP 400. Scoping the examples to Hinglish restored the original English prompt and a live probe returned quantity one. The first browser test also expected an enabled composer while recovery correctly blocked input. Updated the test to wait for recovery. Groq 20B then reported HTTP 429, preventing a full final rerun on that model. Ruff lint, formatting and whitespace checks passed.
+- **Next check** — Repeat the live tests on the configured 20B model when quota permits. No production configuration change, deployment or full 40-intent rerun in this step.
